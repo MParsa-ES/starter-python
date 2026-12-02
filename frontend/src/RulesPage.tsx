@@ -105,7 +105,7 @@ export function RulesPage() {
 
   return <main className="card rules-card" dir="ltr">
     <h1>Risk rule management</h1><p className="sub">Create, edit, and review rule history</p>
-    <p><a href="/health">Service health</a> · <a href="/explanations">Decision reasons</a></p>
+    <p><a href="/health">Service health</a></p>
     <label>Manager token <input type="password" value={token} onChange={event => { setToken(event.target.value); setRules([]); setCursor(null); setHistory([]); setHistoryRule(null); pendingCreate.current = null; reset(); }} autoComplete="off" /></label>
     <button type="button" disabled={!token} onClick={() => void loadRules()}>Load rules</button>
     {problem && <ProblemDetails problem={problem} />}{message && <p role="status">{message}</p>}
