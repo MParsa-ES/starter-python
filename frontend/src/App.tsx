@@ -8,30 +8,11 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { HealthPage } from "./pages/HealthPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ManualReviewPage } from "./pages/ManualReviewPage";
 import { RulesPage } from "./RulesPage";
 
 function normalizePath(pathname: string): string {
   return pathname.replace(/\/+$/, "") || "/";
-}
-
-function PhasePlaceholder({
-  title,
-  story,
-  endpoint,
-}: {
-  title: string;
-  story: string;
-  endpoint: string;
-}) {
-  return (
-    <main className="panel" dir="ltr">
-      <div className="eyebrow-pill">{story}</div>
-      <h1>{title}</h1>
-      <p className="sub">
-        Backend endpoint <code>{endpoint}</code> is ready. This console view will be wired in the next phase.
-      </p>
-    </main>
-  );
 }
 
 function ConsoleRoutes() {
@@ -62,19 +43,11 @@ function ConsoleRoutes() {
     if (path === "/health") return <HealthPage />;
     if (path === "/login") return <LoginPage onSuccess={() => navigate("/dashboard")} />;
     if (path === "/dashboard") return <DashboardPage onNavigate={navigate} />;
+    if (path === "/reviews") return <ManualReviewPage onNavigate={navigate} />;
     if (path === "/blocklist") return <BlocklistPage onNavigate={navigate} />;
     if (path === "/history") return <HistoryPage onNavigate={navigate} />;
     if (path === "/rules") return <RulesPage />;
     if (path === "/explanations") return <ExplanationsPage />;
-    if (path === "/reviews") {
-      return (
-        <PhasePlaceholder
-          title="Manual Review Queue"
-          story="US-04 · Phase 5"
-          endpoint="/api/v1/manual-review-queue"
-        />
-      );
-    }
 
     return (
       <main className="card" dir="ltr">
