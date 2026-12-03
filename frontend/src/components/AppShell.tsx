@@ -1,5 +1,7 @@
-import type { MouseEvent, ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { useAuth } from "../auth/authContext";
+
+type ThemeMode = "light" | "dark";
 
 type NavItem = {
   path: string;
@@ -26,9 +28,23 @@ type AppShellProps = {
   children: ReactNode;
 };
 
+function detectInitialTheme(): ThemeMode {
+  const existing = document.documentElement.dataset.theme;
+  if (existing === "light" || existing === "dark") return existing;
+  if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    return "dark";
+  }
+  return "light";
+}
+
 export function AppShell({ currentPath, onNavigate, children }: AppShellProps) {
   const { session, isAuthenticated, logout } = useAuth();
+  const [theme, setTheme] = useState<ThemeMode>(detectInitialTheme);
   const activeItem = NAV_ITEMS.find((item) => item.path === currentPath);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   function handleNavClick(event: MouseEvent<HTMLAnchorElement>, path: string) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
@@ -88,6 +104,15 @@ export function AppShell({ currentPath, onNavigate, children }: AppShellProps) {
           </div>
 
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-label="Toggle color theme"
+              onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+            >
+              {theme === "dark" ? "☀ Light" : "☾ Dark"}
+            </button>
+
             {isAuthenticated && session ? (
               <>
                 <span className="user-pill">

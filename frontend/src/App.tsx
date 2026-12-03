@@ -46,8 +46,8 @@ function ConsoleRoutes() {
     if (path === "/reviews") return <ManualReviewPage onNavigate={navigate} />;
     if (path === "/blocklist") return <BlocklistPage onNavigate={navigate} />;
     if (path === "/history") return <HistoryPage onNavigate={navigate} />;
-    if (path === "/rules") return <RulesPage />;
-    if (path === "/explanations") return <ExplanationsPage />;
+    if (path === "/rules") return <RulesPage onNavigate={navigate} />;
+    if (path === "/explanations") return <ExplanationsPage onNavigate={navigate} />;
 
     return (
       <main className="card" dir="ltr">
