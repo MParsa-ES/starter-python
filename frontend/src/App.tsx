@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import "./App.css";
 import { AuthProvider } from "./auth/AuthProvider";
 import { AppShell } from "./components/AppShell";
-import { ExplanationsPage } from "./ExplanationsPage";
+import { ExplanationsPage } from "./pages/ExplanationsPage";
 import { BlocklistPage } from "./pages/BlocklistPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { HealthPage } from "./pages/HealthPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ManualReviewPage } from "./pages/ManualReviewPage";
-import { RulesPage } from "./RulesPage";
+import { RulesPage } from "./pages/RulesPage";
 
 function normalizePath(pathname: string): string {
   return pathname.replace(/\/+$/, "") || "/";

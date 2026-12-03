@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { ProblemDetailsBody } from "../problem";
+import type { ProblemDetailsBody } from "../api/problem";
 
 export type AuthSession = {
   username: string;

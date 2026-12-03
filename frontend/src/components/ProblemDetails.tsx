@@ -1,5 +1,5 @@
 // Display RFC 9457 errors parsed by problem.ts.
-import type { ProblemDetailsBody } from "./problem";
+import type { ProblemDetailsBody } from "../api/problem";
 
 export function ProblemDetails({ problem }: { problem: ProblemDetailsBody }) {
   return (

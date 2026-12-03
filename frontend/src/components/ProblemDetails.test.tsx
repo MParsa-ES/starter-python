@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ProblemDetails } from "./ProblemDetails";
-import { readProblem } from "./problem";
+import { readProblem } from "../api/problem";
 
 describe("ProblemDetails (component)", () => {
   it("همه‌ی فیلدهای RFC 9457 را نمایش می‌دهد", () => {

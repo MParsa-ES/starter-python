@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { api } from "../api/client";
 import { AuthContext, type AuthContextValue } from "../auth/authContext";
-import { ExplanationsPage } from "../ExplanationsPage";
-import { RulesPage } from "../RulesPage";
+import { ExplanationsPage } from "./ExplanationsPage";
+import { RulesPage } from "./RulesPage";
 
 vi.mock("../api/client", () => ({
   api: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() },

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { ProblemDetails } from "../ProblemDetails";
-import { readProblem, type ProblemDetailsBody } from "../problem";
+import { ProblemDetails } from "../components/ProblemDetails";
+import { readProblem, type ProblemDetailsBody } from "../api/problem";
 
 // Read the backend address from the Vite environment configuration.
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8084";

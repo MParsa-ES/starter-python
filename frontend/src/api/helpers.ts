@@ -1,4 +1,4 @@
-import type { ProblemDetailsBody } from "../problem";
+import type { ProblemDetailsBody } from "./problem";
 
 export function toProblemDetails(
   error: unknown,

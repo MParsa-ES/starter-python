@@ -3,8 +3,8 @@ import { api } from "../api/client";
 import { toProblemDetails } from "../api/helpers";
 import type { components } from "../api/schema";
 import { useAuth } from "../auth/authContext";
-import { ProblemDetails } from "../ProblemDetails";
-import type { ProblemDetailsBody } from "../problem";
+import { ProblemDetails } from "../components/ProblemDetails";
+import type { ProblemDetailsBody } from "../api/problem";
 
 type BlockedItem = components["schemas"]["BlockedIdentifier"];
 type ActiveFilter = "all" | "active" | "inactive";

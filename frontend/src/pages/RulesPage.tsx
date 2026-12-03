@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api } from "./api/client";
-import type { components } from "./api/schema";
-import { useAuth } from "./auth/authContext";
-import { ProblemDetails } from "./ProblemDetails";
-import type { ProblemDetailsBody } from "./problem";
+import { api } from "../api/client";
+import type { components } from "../api/schema";
+import { useAuth } from "../auth/authContext";
+import { ProblemDetails } from "../components/ProblemDetails";
+import type { ProblemDetailsBody } from "../api/problem";
 
 type Rule = components["schemas"]["RiskRule"];
 type Revision = components["schemas"]["RuleRevision"];

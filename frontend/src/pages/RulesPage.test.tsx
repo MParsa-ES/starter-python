@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RulesPage } from "./RulesPage";
-import { api } from "./api/client";
+import { api } from "../api/client";
 
-vi.mock("./api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() } }));
+vi.mock("../api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() } }));
 
 const rule = { id: "rule-1", name: "Limit", type: "AMOUNT_LIMIT", parameters: { max_amount: 100 }, enabled: true, effective_at: "2026-01-01T00:00:00Z", revision: 1, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" };
 

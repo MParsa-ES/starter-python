@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import { readProblem, type ProblemDetailsBody } from "../problem";
+import { readProblem, type ProblemDetailsBody } from "../api/problem";
 import { AuthContext, type AuthSession, type LoginResult } from "./authContext";
 
 type TokenPairResponse = {
