@@ -6,6 +6,7 @@ import { ExplanationsPage } from "./ExplanationsPage";
 import { BlocklistPage } from "./pages/BlocklistPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { HealthPage } from "./pages/HealthPage";
+import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RulesPage } from "./RulesPage";
 
@@ -62,17 +63,9 @@ function ConsoleRoutes() {
     if (path === "/login") return <LoginPage onSuccess={() => navigate("/dashboard")} />;
     if (path === "/dashboard") return <DashboardPage onNavigate={navigate} />;
     if (path === "/blocklist") return <BlocklistPage onNavigate={navigate} />;
+    if (path === "/history") return <HistoryPage onNavigate={navigate} />;
     if (path === "/rules") return <RulesPage />;
     if (path === "/explanations") return <ExplanationsPage />;
-    if (path === "/history") {
-      return (
-        <PhasePlaceholder
-          title="Decision History & Event Search"
-          story="US-06 · Phase 4"
-          endpoint="GET /api/v1/decision-events"
-        />
-      );
-    }
     if (path === "/reviews") {
       return (
         <PhasePlaceholder

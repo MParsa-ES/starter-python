@@ -1,0 +1,559 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { api } from "../api/client";
+import { toProblemDetails } from "../api/helpers";
+import type { components } from "../api/schema";
+import { useAuth } from "../auth/authContext";
+import { ProblemDetails } from "../ProblemDetails";
+import type { ProblemDetailsBody } from "../problem";
+
+type Decision = components["schemas"]["Decision"];
+type DecisionEvent = components["schemas"]["DecisionEvent"];
+type DecisionFilter = "ALL" | Decision;
+type HistoryMode = "search" | "timeline";
+
+type HistoryPageProps = {
+  onNavigate: (path: string) => void;
+};
+
+type EventsFetchResult =
+  | { ok: true; items: DecisionEvent[]; nextCursor: string | null }
+  | { ok: false; problem: ProblemDetailsBody };
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TZ_SUFFIX_REGEX = /(Z|[+-]\d{2}:\d{2})$/i;
+
+function decisionBadgeClass(decision: Decision): string {
+  if (decision === "APPROVE") return "pill-approve";
+  if (decision === "REVIEW") return "pill-review";
+  return "pill-reject";
+}
+
+function toUtcIso(date: Date): string {
+  return date.toISOString().slice(0, 19) + "Z";
+}
+
+function validateTimeRange(fromStr: string, toStr: string): string | null {
+  if (fromStr) {
+    if (!TZ_SUFFIX_REGEX.test(fromStr) || Number.isNaN(Date.parse(fromStr))) {
+      return "from must be a valid ISO 8601 timestamp with timezone (e.g. 2026-10-24T00:00:00Z).";
+    }
+  }
+  if (toStr) {
+    if (!TZ_SUFFIX_REGEX.test(toStr) || Number.isNaN(Date.parse(toStr))) {
+      return "to must be a valid ISO 8601 timestamp with timezone (e.g. 2026-10-25T00:00:00Z).";
+    }
+  }
+  if (fromStr && toStr && Date.parse(fromStr) > Date.parse(toStr)) {
+    return "from must not be later than to.";
+  }
+  return null;
+}
+
+export function HistoryPage({ onNavigate }: HistoryPageProps) {
+  const { isAuthenticated, getAuthHeaders, refreshAccessToken } = useAuth();
+
+  const [mode, setMode] = useState<HistoryMode>("search");
+  const [problem, setProblem] = useState<ProblemDetailsBody | null>(null);
+  const [validationError, setValidationError] = useState("");
+
+  // Event search state
+  const [decisionFilter, setDecisionFilter] = useState<DecisionFilter>("ALL");
+  const [fromInput, setFromInput] = useState("");
+  const [toInput, setToInput] = useState("");
+  const [events, setEvents] = useState<DecisionEvent[]>([]);
+  const [searchCursor, setSearchCursor] = useState<string | null>(null);
+  const [searchLoading, setSearchLoading] = useState(false);
+
+  // Transaction timeline state
+  const [txIdInput, setTxIdInput] = useState("");
+  const [loadedTxId, setLoadedTxId] = useState("");
+  const [timeline, setTimeline] = useState<DecisionEvent[]>([]);
+  const [timelineCursor, setTimelineCursor] = useState<string | null>(null);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+
+  const fetchEvents = useCallback(
+    async (
+      filters: { decision: DecisionFilter; from: string; to: string },
+      next?: string,
+    ): Promise<EventsFetchResult> => {
+      try {
+        const query = {
+          limit: 50,
+          ...(filters.decision !== "ALL" ? { decision: filters.decision } : {}),
+          ...(filters.from ? { from: filters.from } : {}),
+          ...(filters.to ? { to: filters.to } : {}),
+          ...(next ? { cursor: next } : {}),
+        };
+
+        let headers = getAuthHeaders();
+        let res = await api.GET("/decision-events", { headers, params: { query } });
+
+        if (res.response.status === 401 && headers.Authorization) {
+          const fresh = await refreshAccessToken();
+          if (fresh) {
+            headers = { Authorization: `Bearer ${fresh}` };
+            res = await api.GET("/decision-events", { headers, params: { query } });
+          }
+        }
+
+        if (res.error || !res.data) {
+          return {
+            ok: false,
+            problem: toProblemDetails(res.error, res.response.status, "Could not load decision events"),
+          };
+        }
+        return { ok: true, items: res.data.items, nextCursor: res.data.next_cursor };
+      } catch (err) {
+        return {
+          ok: false,
+          problem: {
+            title: "Could not reach backend service",
+            status: 0,
+            code: "NETWORK_ERROR",
+            detail: err instanceof Error ? err.message : "Network error",
+          },
+        };
+      }
+    },
+    [getAuthHeaders, refreshAccessToken],
+  );
+
+  const loadEvents = useCallback(
+    async (filters: { decision: DecisionFilter; from: string; to: string }, next?: string) => {
+      setProblem(null);
+      setValidationError("");
+
+      const rangeError = validateTimeRange(filters.from, filters.to);
+      if (rangeError) {
+        setValidationError(rangeError);
+        return;
+      }
+
+      setSearchLoading(true);
+      try {
+        const result = await fetchEvents(filters, next);
+        if (!result.ok) {
+          setProblem(result.problem);
+          return;
+        }
+        setEvents((prev) => (next ? [...prev, ...result.items] : result.items));
+        setSearchCursor(result.nextCursor);
+      } finally {
+        setSearchLoading(false);
+      }
+    },
+    [fetchEvents],
+  );
+
+  const loadTimeline = useCallback(
+    async (transactionId: string, next?: string) => {
+      const cleaned = transactionId.trim();
+      setProblem(null);
+      setValidationError("");
+
+      if (!UUID_REGEX.test(cleaned)) {
+        setValidationError("Enter a valid transaction UUID (e.g. 0192a7d1-0001-7000-8000-00000000a001).");
+        return;
+      }
+
+      setTimelineLoading(true);
+      try {
+        const query = { limit: 50, ...(next ? { cursor: next } : {}) };
+        let headers = getAuthHeaders();
+        let res = await api.GET("/transactions/{transaction_id}/decisions", {
+          headers,
+          params: { path: { transaction_id: cleaned }, query },
+        });
+
+        if (res.response.status === 401 && headers.Authorization) {
+          const fresh = await refreshAccessToken();
+          if (fresh) {
+            headers = { Authorization: `Bearer ${fresh}` };
+            res = await api.GET("/transactions/{transaction_id}/decisions", {
+              headers,
+              params: { path: { transaction_id: cleaned }, query },
+            });
+          }
+        }
+
+        if (res.error || !res.data) {
+          if (!next) {
+            setTimeline([]);
+            setTimelineCursor(null);
+            setLoadedTxId("");
+          }
+          setProblem(toProblemDetails(res.error, res.response.status, "Could not load transaction history"));
+          return;
+        }
+
+        setLoadedTxId(cleaned);
+        setTimeline((prev) => (next ? [...prev, ...res.data.items] : res.data.items));
+        setTimelineCursor(res.data.next_cursor);
+      } catch (err) {
+        setProblem({
+          title: "Could not reach backend service",
+          status: 0,
+          code: "NETWORK_ERROR",
+          detail: err instanceof Error ? err.message : "Network error",
+        });
+      } finally {
+        setTimelineLoading(false);
+      }
+    },
+    [getAuthHeaders, refreshAccessToken],
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let active = true;
+    void fetchEvents({ decision: "ALL", from: "", to: "" }).then((result) => {
+      if (!active) return;
+      if (result.ok) {
+        setEvents(result.items);
+        setSearchCursor(result.nextCursor);
+      } else {
+        setProblem(result.problem);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, fetchEvents]);
+
+  function handleSearchSubmit(event: FormEvent) {
+    event.preventDefault();
+    void loadEvents({
+      decision: decisionFilter,
+      from: fromInput.trim(),
+      to: toInput.trim(),
+    });
+  }
+
+  function applyQuickRange(hours: number | null) {
+    if (hours === null) {
+      setFromInput("");
+      setToInput("");
+      void loadEvents({ decision: decisionFilter, from: "", to: "" });
+      return;
+    }
+    const now = new Date();
+    const from = toUtcIso(new Date(now.getTime() - hours * 60 * 60 * 1000));
+    const to = toUtcIso(now);
+    setFromInput(from);
+    setToInput(to);
+    void loadEvents({ decision: decisionFilter, from, to });
+  }
+
+  function handleTimelineSubmit(event: FormEvent) {
+    event.preventDefault();
+    void loadTimeline(txIdInput);
+  }
+
+  function openTransactionTimeline(transactionId: string) {
+    setMode("timeline");
+    setTxIdInput(transactionId);
+    void loadTimeline(transactionId);
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <main className="panel narrow-panel" dir="ltr">
+        <div className="eyebrow-pill">US-06 · Manager / Operator / Analyst</div>
+        <h1>Decision History</h1>
+        <p className="sub">
+          Sign in with an active <code>manager</code>, <code>operator</code>, or <code>analyst</code> account to search decision events and inspect transaction timelines.
+        </p>
+        <button type="button" className="btn-primary" onClick={() => onNavigate("/login")}>
+          Sign in
+        </button>
+      </main>
+    );
+  }
+
+  return (
+    <main className="page-stack" dir="ltr">
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <div className="eyebrow-pill">US-06 · Append-Only Audit Trail</div>
+            <h1>Decision History &amp; Event Search</h1>
+            <p className="sub">
+              Search immutable risk decision events across the service or inspect the chronological timeline of a single transaction.
+            </p>
+          </div>
+          <div className="preset-bar" role="tablist" aria-label="History views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "search"}
+              className={`pill-btn${mode === "search" ? " is-active" : ""}`}
+              onClick={() => {
+                setMode("search");
+                setValidationError("");
+                setProblem(null);
+              }}
+            >
+              Event Search
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "timeline"}
+              className={`pill-btn${mode === "timeline" ? " is-active" : ""}`}
+              onClick={() => {
+                setMode("timeline");
+                setValidationError("");
+                setProblem(null);
+              }}
+            >
+              Transaction Timeline
+            </button>
+          </div>
+        </div>
+
+        {mode === "search" ? (
+          <>
+            <div className="preset-bar" role="group" aria-label="Quick time filters">
+              <button type="button" className="pill-btn" onClick={() => applyQuickRange(null)}>
+                All time
+              </button>
+              <button type="button" className="pill-btn" onClick={() => applyQuickRange(24)}>
+                Last 24h
+              </button>
+              <button type="button" className="pill-btn" onClick={() => applyQuickRange(24 * 7)}>
+                Last 7 days
+              </button>
+            </div>
+
+            <form className="filter-grid" onSubmit={handleSearchSubmit}>
+              <label className="field">
+                <span>Decision</span>
+                <select
+                  value={decisionFilter}
+                  onChange={(event) => setDecisionFilter(event.target.value as DecisionFilter)}
+                >
+                  <option value="ALL">All decisions</option>
+                  <option value="APPROVE">APPROVE</option>
+                  <option value="REVIEW">REVIEW</option>
+                  <option value="REJECT">REJECT</option>
+                </select>
+              </label>
+
+              <label className="field">
+                <span>From (inclusive, UTC)</span>
+                <input
+                  type="text"
+                  dir="ltr"
+                  placeholder="2026-10-24T00:00:00Z"
+                  value={fromInput}
+                  onChange={(event) => setFromInput(event.target.value)}
+                />
+              </label>
+
+              <label className="field">
+                <span>To (exclusive, UTC)</span>
+                <input
+                  type="text"
+                  dir="ltr"
+                  placeholder="2026-10-25T00:00:00Z"
+                  value={toInput}
+                  onChange={(event) => setToInput(event.target.value)}
+                />
+              </label>
+
+              <div className="filter-submit">
+                <button type="submit" className="btn-primary" disabled={searchLoading}>
+                  {searchLoading ? "Searching…" : "Search events"}
+                </button>
+              </div>
+            </form>
+          </>
+        ) : (
+          <form className="filter-grid" onSubmit={handleTimelineSubmit}>
+            <label className="field">
+              <span>Transaction ID (UUID)</span>
+              <input
+                type="text"
+                dir="ltr"
+                required
+                placeholder="0192a7d1-0001-7000-8000-00000000a001"
+                value={txIdInput}
+                onChange={(event) => setTxIdInput(event.target.value)}
+              />
+            </label>
+            <div className="filter-submit">
+              <button type="submit" className="btn-primary" disabled={timelineLoading}>
+                {timelineLoading ? "Loading…" : "Load timeline"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {validationError && (
+          <p role="status" className="badge err">
+            {validationError}
+          </p>
+        )}
+        {problem && <ProblemDetails problem={problem} />}
+      </section>
+
+      {mode === "search" ? (
+        <section className="panel">
+          <div className="panel-header">
+            <h2>Decision Events ({events.length})</h2>
+            <span className="muted-line">Ordered newest first</span>
+          </div>
+
+          {events.length === 0 ? (
+            <p className="hint-box">
+              {searchLoading ? "Loading decision events…" : "No decision events matched your search filters."}
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Decision</th>
+                    <th>Event Type</th>
+                    <th>Actor</th>
+                    <th>Reason</th>
+                    <th>Transaction / Decision ID</th>
+                    <th>Created At (UTC)</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {events.map((ev) => (
+                    <tr key={ev.event_id}>
+                      <td>
+                        <span className={`status-pill ${decisionBadgeClass(ev.decision)}`}>
+                          {ev.decision}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="status-pill pill-info">{ev.event_type}</span>
+                      </td>
+                      <td>
+                        <code>{ev.actor}</code>
+                      </td>
+                      <td>
+                        <div>
+                          <code>{ev.reason_code}</code>
+                        </div>
+                        {ev.reason_message && <div className="muted-line">{ev.reason_message}</div>}
+                      </td>
+                      <td className="mono-cell">
+                        <div>TX: {ev.transaction_id}</div>
+                        <div className="muted-line">DEC: {ev.decision_id}</div>
+                      </td>
+                      <td className="mono-cell">{ev.created_at}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => openTransactionTimeline(ev.transaction_id)}
+                        >
+                          Timeline
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {searchCursor && (
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={searchLoading}
+                onClick={() =>
+                  void loadEvents(
+                    { decision: decisionFilter, from: fromInput.trim(), to: toInput.trim() },
+                    searchCursor,
+                  )
+                }
+              >
+                Load more
+              </button>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="panel">
+          <div className="panel-header">
+            <div>
+              <h2>Transaction Timeline</h2>
+              {loadedTxId && (
+                <p className="sub">
+                  Append-only history for <code>{loadedTxId}</code> (oldest first)
+                </p>
+              )}
+            </div>
+          </div>
+
+          {timeline.length === 0 ? (
+            <p className="hint-box">
+              {timelineLoading
+                ? "Loading transaction timeline…"
+                : "Enter a transaction UUID above or click 'Timeline' on any event in Event Search."}
+            </p>
+          ) : (
+            <ol className="timeline-list">
+              {timeline.map((ev, index) => (
+                <li className="timeline-item" key={ev.event_id}>
+                  <div className="timeline-marker" aria-hidden="true">
+                    {index + 1}
+                  </div>
+                  <div className="timeline-card">
+                    <div className="timeline-top">
+                      <div className="btn-row" style={{ marginTop: 0 }}>
+                        <span className={`status-pill ${decisionBadgeClass(ev.decision)}`}>
+                          {ev.decision}
+                        </span>
+                        <span className="status-pill pill-info">{ev.event_type}</span>
+                        <span className="status-pill pill-muted">Actor: {ev.actor}</span>
+                      </div>
+                      <code className="muted-line">{ev.created_at}</code>
+                    </div>
+
+                    <div className="timeline-reason">
+                      <strong>
+                        <code>{ev.reason_code}</code>
+                      </strong>
+                      {ev.reason_message && <p>{ev.reason_message}</p>}
+                    </div>
+
+                    <div className="timeline-meta">
+                      <span>
+                        Event ID: <code>{ev.event_id}</code>
+                      </span>
+                      <span>
+                        Decision ID: <code>{ev.decision_id}</code>
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          {timelineCursor && loadedTxId && (
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={timelineLoading}
+                onClick={() => void loadTimeline(loadedTxId, timelineCursor)}
+              >
+                Load more events
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
