@@ -3,6 +3,8 @@ import "./App.css";
 import { AuthProvider } from "./auth/AuthProvider";
 import { AppShell } from "./components/AppShell";
 import { ExplanationsPage } from "./ExplanationsPage";
+import { BlocklistPage } from "./pages/BlocklistPage";
+import { DashboardPage } from "./pages/DashboardPage";
 import { HealthPage } from "./pages/HealthPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RulesPage } from "./RulesPage";
@@ -57,27 +59,11 @@ function ConsoleRoutes() {
 
   function renderPage() {
     if (path === "/health") return <HealthPage />;
-    if (path === "/login") return <LoginPage onSuccess={() => navigate("/rules")} />;
+    if (path === "/login") return <LoginPage onSuccess={() => navigate("/dashboard")} />;
+    if (path === "/dashboard") return <DashboardPage onNavigate={navigate} />;
+    if (path === "/blocklist") return <BlocklistPage onNavigate={navigate} />;
     if (path === "/rules") return <RulesPage />;
     if (path === "/explanations") return <ExplanationsPage />;
-    if (path === "/dashboard") {
-      return (
-        <PhasePlaceholder
-          title="Risk Dashboard"
-          story="US-03 · Phase 2"
-          endpoint="GET /api/v1/risk-statistics"
-        />
-      );
-    }
-    if (path === "/blocklist") {
-      return (
-        <PhasePlaceholder
-          title="Blocked Identifiers (IBAN)"
-          story="US-05 · Phase 3"
-          endpoint="/api/v1/blocked-identifiers"
-        />
-      );
-    }
     if (path === "/history") {
       return (
         <PhasePlaceholder

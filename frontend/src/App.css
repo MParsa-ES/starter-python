@@ -436,3 +436,344 @@ button:disabled {
     padding: 16px;
   }
 }
+
+/* Dashboard & shared data views */
+.page-stack {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.page-stack .panel {
+  max-width: none;
+  margin: 0;
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 16px;
+}
+
+.pill-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pill-btn:hover:not(:disabled) {
+  background: var(--border);
+}
+
+.pill-btn.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.filter-submit {
+  display: flex;
+  align-items: flex-end;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.kpi-card {
+  padding: 20px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--primary);
+  box-shadow: var(--shadow);
+}
+
+.kpi-approve {
+  border-top-color: #22c55e;
+}
+
+.kpi-review {
+  border-top-color: #f59e0b;
+}
+
+.kpi-reject {
+  border-top-color: #ef4444;
+}
+
+.kpi-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.kpi-value {
+  font-size: 32px;
+  font-weight: 800;
+  margin: 8px 0 4px;
+  letter-spacing: -0.03em;
+}
+
+.kpi-meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.dashboard-split {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 20px;
+}
+
+.donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  flex-wrap: wrap;
+  margin: 14px 0 18px;
+}
+
+.donut-svg {
+  width: 152px;
+  height: 152px;
+  flex-shrink: 0;
+}
+
+.donut-track {
+  stroke: var(--border);
+}
+
+.donut-total {
+  fill: var(--text);
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.donut-caption {
+  fill: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.donut-legend {
+  flex: 1;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.legend-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.legend-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+}
+
+.legend-val {
+  color: var(--muted);
+}
+
+.legend-val strong {
+  color: var(--text);
+}
+
+.stacked-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+
+.bar-seg {
+  height: 100%;
+}
+
+.bar-approve {
+  background: #22c55e;
+}
+
+.bar-review {
+  background: #f59e0b;
+}
+
+.bar-reject {
+  background: #ef4444;
+}
+
+.bar-empty {
+  width: 100%;
+  background: var(--border);
+}
+
+.queue-snapshot-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.queue-big-num {
+  font-size: 48px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--primary);
+  margin: 6px 0 10px;
+}
+
+@media (max-width: 860px) {
+  .dashboard-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Data tables & status pills (Blocklist, History, Review Queue) */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.data-table th,
+.data-table td {
+  padding: 12px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.data-table th {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.data-table tbody tr:hover {
+  background: var(--bg-subtle);
+}
+
+.mono-cell {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.muted-line {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.pill-approve {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.pill-review {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.pill-reject {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.pill-info {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.pill-muted {
+  background: var(--bg-subtle);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.btn-danger-outline {
+  padding: 6px 12px;
+  font-size: 12.5px;
+  background: transparent;
+  color: var(--danger-text);
+  border: 1px solid var(--danger-text);
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+
+.btn-success {
+  background: #16a34a;
+  color: #fff;
+}
+
+.btn-success:hover:not(:disabled) {
+  background: #15803d;
+}
+
+.btn-danger {
+  background: #dc2626;
+  color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}

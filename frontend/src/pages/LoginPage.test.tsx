@@ -18,6 +18,17 @@ describe("Authentication & Console Navigation", () => {
           headers: { "Content-Type": "application/json" },
         }),
       )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            start: "2026-10-24T00:00:00Z",
+            end: "2026-10-25T00:00:00Z",
+            decisions: { APPROVE: 0, REVIEW: 0, REJECT: 0 },
+            queue_size_now: 0,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
       .mockResolvedValueOnce(new Response(JSON.stringify({}), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -28,7 +39,7 @@ describe("Authentication & Console Navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(await screen.findByText("manager1")).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/rules");
+    expect(window.location.pathname).toBe("/dashboard");
 
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() =>

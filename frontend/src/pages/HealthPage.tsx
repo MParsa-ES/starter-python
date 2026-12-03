@@ -12,45 +12,54 @@ type State =
   | { kind: "problem"; problem: ProblemDetailsBody }
   | { kind: "error"; message: string };
 
+async function fetchHealthState(): Promise<State> {
+  const started = performance.now();
+  try {
+    const res = await fetch(`${API_BASE_URL}/health`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) {
+      const problem = await readProblem(res);
+      if (problem) {
+        return { kind: "problem", problem };
+      }
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as HealthResponse;
+    return {
+      kind: "ok",
+      data,
+      httpStatus: res.status,
+      ms: Math.round(performance.now() - started),
+    };
+  } catch (err) {
+    return {
+      kind: "error",
+      message:
+        err instanceof Error
+          ? err.message
+          : "Unknown error (is the backend running and CORS configured?)",
+    };
+  }
+}
+
 export function HealthPage() {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   const check = useCallback(async () => {
     setState({ kind: "loading" });
-    const started = performance.now();
-    try {
-      const res = await fetch(`${API_BASE_URL}/health`, {
-        headers: { Accept: "application/json" },
-      });
-      if (!res.ok) {
-        const problem = await readProblem(res);
-        if (problem) {
-          setState({ kind: "problem", problem });
-          return;
-        }
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const data = (await res.json()) as HealthResponse;
-      setState({
-        kind: "ok",
-        data,
-        httpStatus: res.status,
-        ms: Math.round(performance.now() - started),
-      });
-    } catch (err) {
-      setState({
-        kind: "error",
-        message:
-          err instanceof Error
-            ? err.message
-            : "Unknown error (is the backend running and CORS configured?)",
-      });
-    }
+    setState(await fetchHealthState());
   }, []);
 
   useEffect(() => {
-    void check();
-  }, [check]);
+    let active = true;
+    void fetchHealthState().then((next) => {
+      if (active) setState(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <main className="card" dir="ltr">
