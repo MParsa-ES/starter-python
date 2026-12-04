@@ -1,0 +1,180 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
+import { AuthContext, type AuthContextValue } from "../auth/authContext";
+import { ManualReviewPage } from "./ManualReviewPage";
+
+vi.mock("../api/client", () => ({
+  api: { GET: vi.fn(), POST: vi.fn() },
+}));
+
+const ITEM_ID = "019a0200-0001-7000-8000-000000000001";
+const DEC_ID = "019a0200-0002-7000-8000-000000000002";
+const TX_ID = "019a0200-0003-7000-8000-000000000003";
+
+const openItem = {
+  item_id: ITEM_ID,
+  decision_id: DEC_ID,
+  transaction_id: TX_ID,
+  state: "OPEN" as const,
+  claimed_by: null,
+  created_at: "2026-10-24T10:00:00Z",
+};
+
+const claimedItem = {
+  ...openItem,
+  state: "CLAIMED" as const,
+  claimed_by: "operator1",
+};
+
+const decidedItem = {
+  ...claimedItem,
+  state: "DECIDED" as const,
+};
+
+function renderWithAuth(authenticated: boolean, onNavigate = vi.fn()) {
+  const value: AuthContextValue = {
+    session: authenticated
+      ? { username: "operator1", accessToken: "op-jwt", refreshToken: "ref-jwt" }
+      : null,
+    isAuthenticated: authenticated,
+    login: vi.fn(),
+    logout: vi.fn(),
+    refreshAccessToken: vi.fn().mockResolvedValue(null),
+    getAuthHeaders: (): Record<string, string> => {
+      if (authenticated) return { Authorization: "Bearer op-jwt" };
+      return {};
+    },
+  };
+
+  return render(
+    <AuthContext.Provider value={value}>
+      <ManualReviewPage onNavigate={onNavigate} />
+    </AuthContext.Provider>,
+  );
+}
+
+describe("ManualReviewPage (US-04)", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("prompts unauthenticated visitors to sign in", () => {
+    const onNavigate = vi.fn();
+    renderWithAuth(false, onNavigate);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(onNavigate).toHaveBeenCalledWith("/login");
+    expect(api.GET).not.toHaveBeenCalled();
+  });
+
+  it("claims an open item and submits a final REJECT decision with Idempotency-Key", async () => {
+    vi.mocked(api.GET)
+      .mockResolvedValueOnce({
+        data: { items: [openItem], next_cursor: null },
+        response: new Response(null, { status: 200 }),
+      } as never)
+      .mockResolvedValueOnce({
+        data: { items: [claimedItem], next_cursor: null },
+        response: new Response(null, { status: 200 }),
+      } as never)
+      .mockResolvedValueOnce({
+        data: { items: [decidedItem], next_cursor: null },
+        response: new Response(null, { status: 200 }),
+      } as never);
+
+    vi.mocked(api.POST)
+      .mockResolvedValueOnce({
+        data: claimedItem,
+        response: new Response(null, { status: 200 }),
+      } as never)
+      .mockResolvedValueOnce({
+        data: decidedItem,
+        response: new Response(null, { status: 200 }),
+      } as never);
+
+    renderWithAuth(true);
+    expect(await screen.findByText(`TX: ${TX_ID}`)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Claim" }));
+
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/manual-review-queue/{item_id}/claim",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: "Bearer op-jwt",
+            "Idempotency-Key": expect.any(String),
+          }),
+          params: { path: { item_id: ITEM_ID } },
+        }),
+      ),
+    );
+
+    expect(await screen.findByLabelText("Final decision form")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByDisplayValue("REJECT"));
+    fireEvent.change(screen.getByLabelText("Decision reason (mandatory)"), {
+      target: { value: "Customer denied authorizing this transfer" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Submit REJECT" }));
+
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenLastCalledWith(
+        "/manual-review-queue/{item_id}/decision",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: "Bearer op-jwt",
+            "Idempotency-Key": expect.any(String),
+          }),
+          params: { path: { item_id: ITEM_ID } },
+          body: {
+            decision: "REJECT",
+            reason: "Customer denied authorizing this transfer",
+          },
+        }),
+      ),
+    );
+
+    expect(await screen.findByText("DECIDED")).toBeInTheDocument();
+  });
+
+  it("rejects whitespace-only decision reasons on the client", async () => {
+    vi.mocked(api.GET).mockResolvedValue({
+      data: { items: [claimedItem], next_cursor: null },
+      response: new Response(null, { status: 200 }),
+    } as never);
+
+    renderWithAuth(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Decide" }));
+
+    fireEvent.change(screen.getByLabelText("Decision reason (mandatory)"), {
+      target: { value: "   " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Submit APPROVE" }));
+
+    expect(screen.getByRole("status")).toHaveTextContent("non-empty reason");
+    expect(api.POST).not.toHaveBeenCalled();
+  });
+
+  it("renders RFC 9457 ProblemDetails on 409 CONFLICT when another operator already claimed", async () => {
+    vi.mocked(api.GET).mockResolvedValue({
+      data: { items: [openItem], next_cursor: null },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    vi.mocked(api.POST).mockResolvedValue({
+      error: {
+        title: "Conflict",
+        status: 409,
+        code: "CONFLICT",
+        detail: "This review item has already been claimed.",
+      },
+      response: new Response(null, { status: 409 }),
+    } as never);
+
+    renderWithAuth(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Claim" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Conflict");
+    expect(alert).toHaveTextContent("CONFLICT");
+  });
+});
