@@ -1,9 +1,150 @@
+# DRAFT of the S3-PAY callback endpoint that S4-RSK calls when an assessment
+# initially marked as REVIEW receives a final manual decision (US-07).
+#
+# Reuses the standard RiskAssessment payload shape from openapi/s4_rsk.yaml
+# so S3-PAY can process initial and manual decisions with the same schema.
 openapi: 3.1.0
 info:
-  title: Title
-  description: Title
-  version: 1.0.0
+  title: S3-PAY risk decision callback (consumer-side copy, draft)
+  version: 0.1.0-draft
+  description: |
+    Consumer-side contract for S4-RSK -> S3-PAY asynchronous notification when a
+    manual review item transitions to DECIDED (`APPROVE` or `REJECT`).
 servers:
-  - url: 'https'
+  - url: http://localhost:8083
+    description: Local development
+  - url: http://payment:8083
+    description: Internal Docker staging network (labbank-platform)
+security:
+  - bearerAuth: []
+tags:
+  - name: Risk Callbacks
+    description: Asynchronous final risk decision notifications delivered by S4-RSK.
 paths:
-  
+  /api/v1/transfers/{transaction_id}/risk-decision:
+    post:
+      tags: [Risk Callbacks]
+      operationId: receiveManualRiskDecision
+      summary: Receive final manual APPROVE/REJECT decision from S4-RSK
+      description: |
+        Called by S4-RSK's delivery relay after an operator submits a final decision on a
+        `REVIEW` transfer. The body uses the standard `RiskAssessment` schema (`decision` is
+        `APPROVE` or `REJECT`, `evaluated_at` is the manual decision timestamp, and `reasons`
+        contains the operator's decision reason). S3-PAY must handle repeated calls with the
+        same `Idempotency-Key` (`delivery_id`) idempotently.
+      parameters:
+        - name: transaction_id
+          in: path
+          required: true
+          description: Transfer identifier originally sent by S3-PAY to POST /api/v1/risk-assessments.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Set to S4-RSK `delivery_id` (UUIDv7) for safe at-least-once retries.
+          schema:
+            type: string
+            format: uuid
+        - name: X-Correlation-ID
+          in: header
+          required: true
+          description: Trace identifier propagated from S4-RSK.
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskAssessment'
+            example:
+              decision_id: 0192f5a0-8a11-7b6c-8e4d-1a2b3c4d5e6f
+              transaction_id: 0192f5a0-7c1e-7d3a-9b2f-3c4d5e6f7a8b
+              decision: APPROVE
+              evaluated_at: '2026-10-24T09:15:00Z'
+              reasons:
+                - code: MANUAL_APPROVE
+                  message: Verified customer identity and transfer legitimacy
+      responses:
+        '200':
+          description: Decision accepted (or already processed for this Idempotency-Key).
+        '202':
+          description: Decision queued for asynchronous processing by S3-PAY.
+        '204':
+          description: Decision accepted with no response body.
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Problem:
+      description: RFC 9457 error body
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Decision:
+      type: string
+      enum: [APPROVE, REVIEW, REJECT]
+    DecisionReason:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        rule_id:
+          type: string
+          format: uuid
+        rule_revision:
+          type: integer
+          minimum: 1
+        rule_snapshot:
+          type: object
+          additionalProperties: true
+    RiskAssessment:
+      type: object
+      required: [decision_id, transaction_id, decision, evaluated_at, reasons]
+      properties:
+        decision_id:
+          type: string
+          format: uuid
+        transaction_id:
+          type: string
+          format: uuid
+        decision:
+          $ref: '#/components/schemas/Decision'
+        evaluated_at:
+          type: string
+          format: date-time
+        reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/DecisionReason'
+    Problem:
+      type: object
+      required: [type, title, status, code, detail, correlation_id]
+      properties:
+        type: {type: string, format: uri}
+        title: {type: string}
+        status: {type: integer, minimum: 400, maximum: 599}
+        code: {type: string}
+        detail: {type: string}
+        correlation_id: {type: string}
