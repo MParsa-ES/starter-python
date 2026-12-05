@@ -13,45 +13,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Obtain access and refresh JWTs */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        username: string;
-                        /** Format: password */
-                        password: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description Access and refresh JWTs */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            access: string;
-                            refresh: string;
-                        };
-                    };
-                };
-                /** @description Invalid credentials */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
+        /**
+         * Obtain access and refresh JWTs
+         * @description Authenticates an active Django user account and returns a short-lived access token and rotatable refresh token.
+         */
+        post: operations["obtainJwtTokenPair"];
         delete?: never;
         options?: never;
         head?: never;
@@ -67,38 +33,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Rotate a refresh token and obtain new tokens */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        refresh: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description New access and refresh JWTs */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description Invalid or revoked refresh token */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
+        /**
+         * Rotate a refresh token and obtain new tokens
+         * @description Issues a new access/refresh token pair and blacklists the submitted refresh token.
+         */
+        post: operations["refreshJwtTokenPair"];
         delete?: never;
         options?: never;
         head?: never;
@@ -114,31 +53,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke a refresh token */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        refresh: string;
-                    };
-                };
-            };
-            responses: {
-                /** @description Refresh token revoked */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
+        /**
+         * Revoke a refresh token
+         * @description Blacklists the provided refresh token so it can no longer be used to mint access tokens.
+         */
+        post: operations["revokeJwtRefreshToken"];
         delete?: never;
         options?: never;
         head?: never;
@@ -156,15 +75,24 @@ export interface paths {
         put?: never;
         /**
          * Evaluate a transfer and persist the initial decision
-         * @description Called by S3-PAY before executing a transfer. S4-RSK evaluates the transfer against the
-         *     active rules and the blocklist, stores the decision with its reasons and returns it.
-         *     The same `Idempotency-Key` with the same body replays the original 201 response; the same key
-         *     with a different body is rejected with 409 `IDEMPOTENCY_KEY_REUSED`.
+         * @description Called by S3-PAY before executing a transfer. Requires the `payment_service` group.
+         *     S4-RSK evaluates the transfer against active rules and the blocklist, persists the initial
+         *     decision with its reasons, and returns `201 Created`.
          *
-         *     S4-RSK uses `source_account_id` to read recent debits of that account from S2-LDG
-         *     (`GET /api/v1/accounts/{id}/entries`) to detect unusual behavior. If S2-LDG answers 404 or
-         *     does not answer in time, the decision is `REVIEW` with reason `ACCOUNT_NOT_FOUND` or
-         *     `LEDGER_UNAVAILABLE`.
+         *     Idempotency (`GEN-07`): Repeating the same `Idempotency-Key` with the same caller and body
+         *     replays the original `201` response; reusing the same key with a different body or caller
+         *     is rejected with `409 IDEMPOTENCY_KEY_REUSED`.
+         *
+         *     S2-LDG integration: S4-RSK uses `source_account_id` to read recent debits of that account
+         *     from S2-LDG (`GET /api/v1/accounts/{id}/entries`) to evaluate daily velocity/amount rules.
+         *     If S2-LDG answers `404` or is unreachable/times out, S4-RSK fails safe with `REVIEW` and
+         *     reason `ACCOUNT_NOT_FOUND` or `LEDGER_UNAVAILABLE`.
+         *
+         *     Manual review lifecycle: If the initial decision is `APPROVE` or `REJECT`, it is final and
+         *     no asynchronous follow-up is sent. If the initial decision is `REVIEW`, S4-RSK creates an
+         *     `OPEN` item in `/api/v1/manual-review-queue` and asynchronously delivers the final human
+         *     decision (`APPROVE` or `REJECT`) to S3-PAY once an operator decides (tracked in
+         *     `/api/v1/deliveries`).
          */
         post: operations["createRiskAssessment"];
         delete?: never;
@@ -182,7 +110,7 @@ export interface paths {
         };
         /**
          * List recorded reasons for a decision
-         * @description Accessible to active manager, operator, and analyst users. Rule parameters are not exposed.
+         * @description Accessible to active `manager`, `operator`, and `analyst` users. Rule parameters are not exposed.
          */
         get: operations["listDecisionExplanations"];
         put?: never;
@@ -200,7 +128,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a persisted decision with its transaction context */
+        /**
+         * Read a persisted initial decision with its transaction context
+         * @description Requires the `payment_service` group. Returns the immutable initial automated decision
+         *     (`APPROVE`, `REVIEW`, or `REJECT`) recorded at evaluation time together with the evaluated
+         *     transfer context. Subsequent manual review outcomes are delivered asynchronously and stored
+         *     as append-only decision events.
+         */
         get: operations["getRiskAssessmentById"];
         put?: never;
         post?: never;
@@ -220,6 +154,7 @@ export interface paths {
         /**
          * Append-only decision history of one transaction
          * @description Initial automatic evaluation followed by manual operator decisions, oldest first.
+         *     Requires an active `manager`, `operator`, or `analyst` role.
          */
         get: operations["listTransactionDecisions"];
         put?: never;
@@ -237,7 +172,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Bounded search over decision events */
+        /**
+         * Bounded search over decision events
+         * @description Searches append-only decision events newest first using half-open UTC range `[from, to)`.
+         *     Requires an active `manager`, `operator`, or `analyst` role.
+         */
         get: operations["searchDecisionEvents"];
         put?: never;
         post?: never;
@@ -262,7 +201,7 @@ export interface paths {
         put?: never;
         /**
          * Create a risk rule
-         * @description Reusing an Idempotency-Key with a different body returns 409 with code `IDEMPOTENCY_KEY_REUSED`.
+         * @description Reusing an Idempotency-Key with a different body returns 409 with code `IDEMPOTENCY_KEY_REUSED`. Requires the `manager` group.
          */
         post: operations["createRiskRule"];
         delete?: never;
@@ -286,7 +225,7 @@ export interface paths {
         head?: never;
         /**
          * Change a rule with optimistic revision control
-         * @description A stale `expected_revision` is rejected with 409 `CONFLICT`.
+         * @description A stale `expected_revision` is rejected with 409 `CONFLICT`. Requires the `manager` group.
          */
         patch: operations["updateRiskRule"];
         trace?: never;
@@ -298,7 +237,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Revision history of a rule */
+        /**
+         * Revision history of a rule
+         * @description Requires the `manager` group.
+         */
         get: operations["listRiskRuleAudit"];
         put?: never;
         post?: never;
@@ -315,12 +257,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List blocked identifiers */
+        /**
+         * List blocked identifiers
+         * @description Requires the `manager` group.
+         */
         get: operations["listBlockedIdentifiers"];
         put?: never;
         /**
          * Block an IBAN
-         * @description Only one active record may exist per identifier; a second one returns 409 `CONFLICT`.
+         * @description Only one active record may exist per identifier; a second one returns 409 `CONFLICT`. Requires the `manager` group.
          */
         post: operations["createBlockedIdentifier"];
         delete?: never;
@@ -339,7 +284,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Deactivate a blocked identifier (soft delete, audit is kept) */
+        /**
+         * Deactivate a blocked identifier (soft delete, audit is kept)
+         * @description Requires the `manager` group.
+         */
         delete: operations["deactivateBlockedIdentifier"];
         options?: never;
         head?: never;
@@ -353,7 +301,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List transactions waiting for a human decision */
+        /**
+         * List transactions waiting for a human decision
+         * @description Requires the `operator` group.
+         */
         get: operations["listManualReviewQueue"];
         put?: never;
         post?: never;
@@ -374,7 +325,7 @@ export interface paths {
         put?: never;
         /**
          * Claim a queue item atomically
-         * @description Only one operator can claim an item; a second claim returns 409 `CONFLICT`.
+         * @description Only one operator can claim an item; a second claim returns 409 `CONFLICT`. Requires the `operator` group.
          */
         post: operations["claimReviewItem"];
         delete?: never;
@@ -394,7 +345,9 @@ export interface paths {
         put?: never;
         /**
          * Final human decision on a claimed item
-         * @description Only the operator who claimed the item may decide; a reason is mandatory.
+         * @description Only the operator who claimed the item may decide; a non-empty reason is mandatory.
+         *     Appends a `MANUAL_DECISION` event to decision history and schedules outbound delivery
+         *     to S3-PAY. Requires the `operator` group.
          */
         post: operations["decideReviewItem"];
         delete?: never;
@@ -434,7 +387,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Delivery status of decisions sent to S3-PAY */
+        /**
+         * Delivery status of decisions sent to S3-PAY
+         * @description Lists outbound decision delivery records ordered newest first. Requires the `manager` or `operator` group.
+         */
         get: operations["listDeliveries"];
         put?: never;
         post?: never;
@@ -453,7 +409,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retry a failed delivery manually */
+        /**
+         * Retry a failed delivery manually
+         * @description Re-queues a `FAILED` delivery for dispatch to S3-PAY. Already `DELIVERED` items return 409 `CONFLICT`.
+         */
         post: operations["retryDelivery"];
         delete?: never;
         options?: never;
@@ -620,7 +579,13 @@ export interface components {
             items: components["schemas"]["DecisionEvent"][];
             next_cursor: string | null;
         };
-        /** @description For AMOUNT_LIMIT, parameters.max_amount is a positive integer amount in IRR (maximum 9223372036854775807). */
+        /**
+         * @description For `AMOUNT_LIMIT`, `parameters` accepts `max_amount` (positive int64 IRR), optional
+         *     `max_daily_amount` (positive int64 IRR), optional `max_daily_count` (positive integer),
+         *     and optional `decision` (`REJECT` or `REVIEW`, default `REJECT`).
+         *     For `BLOCKLIST`, `parameters` may be `{}` (evaluating active `/blocked-identifiers` entries)
+         *     or include `blocked_ibans`, `blocked_account_ids`, or `blocked_targets`.
+         */
         RiskRuleInput: {
             name: string;
             /** @enum {string} */
@@ -633,7 +598,10 @@ export interface components {
             /** Format: date-time */
             effective_at?: string;
         };
-        /** @description For AMOUNT_LIMIT, parameters.max_amount is a positive integer amount in IRR (maximum 9223372036854775807). */
+        /**
+         * @description Updates mutable rule fields using optimistic concurrency (`expected_revision`).
+         *     Parameter keys match `RiskRuleInput`.
+         */
         RiskRulePatch: {
             /** @description Revision the client last saw; a mismatch returns 409. */
             expected_revision: number;
@@ -803,6 +771,16 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
+                /**
+                 * @example {
+                 *       "type": "https://errors.labbank.example/unauthorized",
+                 *       "title": "Authentication required or failed",
+                 *       "status": 401,
+                 *       "code": "UNAUTHORIZED",
+                 *       "detail": "Authentication credentials were not provided.",
+                 *       "correlation_id": "7f3c1e52-5a0b-4a4f-9c1e-0d2b6a9f1c33"
+                 *     }
+                 */
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
@@ -902,6 +880,96 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    obtainJwtTokenPair: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    username: string;
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Access and refresh JWTs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        access: string;
+                        refresh: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    refreshJwtTokenPair: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refresh: string;
+                };
+            };
+        };
+        responses: {
+            /** @description New access and refresh JWTs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        access: string;
+                        refresh: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    revokeJwtRefreshToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refresh: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Refresh token revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
     createRiskAssessment: {
         parameters: {
             query?: never;
@@ -959,7 +1027,10 @@ export interface operations {
                 /** @description Opaque cursor copied from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
             };
-            header?: never;
+            header?: {
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
+            };
             path: {
                 decision_id: string;
             };
@@ -999,7 +1070,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The decision, its reasons and the evaluated transaction. */
+            /** @description The initial decision, its reasons and the evaluated transaction. */
             200: {
                 headers: {
                     "X-Correlation-ID": components["headers"]["XCorrelationId"];
@@ -1064,6 +1135,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
@@ -1072,16 +1144,19 @@ export interface operations {
         parameters: {
             query?: {
                 decision?: components["schemas"]["Decision"];
-                /** @description Inclusive lower bound, ISO 8601 UTC. */
+                /** @description Inclusive lower bound, ISO 8601 with explicit timezone (normalized to UTC). */
                 from?: string;
-                /** @description Exclusive upper bound, ISO 8601 UTC. */
+                /** @description Exclusive upper bound, ISO 8601 with explicit timezone (normalized to UTC). */
                 to?: string;
                 /** @description Page size (maximum 200). */
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque cursor copied from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
             };
-            header?: never;
+            header?: {
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1097,7 +1172,9 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     risk_rules_list: {
@@ -1157,6 +1234,8 @@ export interface operations {
             header?: {
                 /** @description Repeating a request with the same key and body returns the original response. */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
             };
             path?: never;
             cookie?: never;
@@ -1185,7 +1264,10 @@ export interface operations {
     updateRiskRule: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
+            };
             path: {
                 rule_id: string;
             };
@@ -1221,7 +1303,10 @@ export interface operations {
                 /** @description Opaque cursor copied from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
             };
-            header?: never;
+            header?: {
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
+            };
             path: {
                 rule_id: string;
             };
@@ -1253,7 +1338,10 @@ export interface operations {
                 /** @description Opaque cursor copied from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
             };
-            header?: never;
+            header?: {
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1269,7 +1357,9 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     createBlockedIdentifier: {
@@ -1278,6 +1368,8 @@ export interface operations {
             header?: {
                 /** @description Repeating a request with the same key and body returns the original response. */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
             };
             path?: never;
             cookie?: never;
@@ -1298,6 +1390,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
         };
@@ -1305,7 +1398,10 @@ export interface operations {
     deactivateBlockedIdentifier: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
+            };
             path: {
                 id: string;
             };
@@ -1320,6 +1416,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
@@ -1333,7 +1430,10 @@ export interface operations {
                 /** @description Opaque cursor copied from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
             };
-            header?: never;
+            header?: {
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1349,7 +1449,9 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     claimReviewItem: {
@@ -1358,6 +1460,8 @@ export interface operations {
             header?: {
                 /** @description Repeating a request with the same key and body returns the original response. */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
             };
             path: {
                 item_id: string;
@@ -1375,6 +1479,8 @@ export interface operations {
                     "application/json": components["schemas"]["ReviewItem"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
@@ -1386,6 +1492,8 @@ export interface operations {
             header?: {
                 /** @description Repeating a request with the same key and body returns the original response. */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
             };
             path: {
                 item_id: string;
@@ -1408,6 +1516,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
@@ -1458,6 +1567,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
     };
@@ -1470,7 +1580,10 @@ export interface operations {
                 /** @description Opaque cursor copied from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
             };
-            header?: never;
+            header?: {
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -1486,7 +1599,9 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     retryDelivery: {
@@ -1495,6 +1610,8 @@ export interface operations {
             header?: {
                 /** @description Repeating a request with the same key and body returns the original response. */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                /** @description Optional trace identifier; generated when absent and propagated to later calls. */
+                "X-Correlation-ID"?: components["parameters"]["CorrelationId"];
             };
             path: {
                 delivery_id: string;
@@ -1512,6 +1629,8 @@ export interface operations {
                     "application/json": components["schemas"]["Delivery"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
