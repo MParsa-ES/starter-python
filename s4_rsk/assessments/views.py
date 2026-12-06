@@ -60,6 +60,7 @@ class RiskAssessmentCreateAPIView(APIView):
             201: RiskAssessmentResponseSerializer,
             400: ProblemSerializer,
             409: ProblemSerializer,
+            503: ProblemSerializer,
         },
         tags=["Risk Assessments"],
     )

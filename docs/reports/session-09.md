@@ -28,17 +28,17 @@ The scenarios below remain to be executed. Capture actual responses and logs, in
 
 ### Scenario 1: S2-LDG unavailable
 
-- **Run:** Start S4 and its database, point `NEIGHBOR_BASE_URL` to a stopped S2 service or closed test port, and submit a valid assessment that uses daily-history rules.
-- **Expected:** The ledger client makes at most three attempts per page. If S4's database remains available, it persists a successful `REVIEW` / `LEDGER_UNAVAILABLE`; an independent DENY still wins.
-- **Observed HTTP response and correlation-ID logs:** Not run yet.
-- **Correction:** Not applicable until the scenario is run.
+- **Run:** In Docker, set `NEIGHBOR_BASE_URL=http://127.0.0.1:65534` for the request and POST a valid assessment with a daily-velocity rule.
+- **Expected:** The ledger client makes at most three attempts. If S4's database remains available, it persists successful `REVIEW`; an independent DENY still wins.
+- **Observed:** The automated Docker API test with a fresh PostgreSQL test database returned HTTP 201, decision `REVIEW`, with `LEDGER_UNAVAILABLE` and `VELOCITY_DATA_INCOMPLETE`. A separate probe logged three `ConnectError` attempts with correlation ID `session09-db-schema-mismatch`; its save failed because the pre-existing Compose database has an old schema, and S4 returned 503 `SERVICE_UNAVAILABLE` after the database-error mapping was added.
+- **Correction:** S4 now returns the specified RFC 9457 503 when its database error prevents persisting an assessment. The closed-S2 path with a current schema is covered by an automated Docker test.
 
 ### Scenario 2: S4 unavailable
 
-- **Run:** Stop the S4 service and submit the same valid assessment request.
+- **Run:** Stop the S4 container and request `http://localhost:8084/health`, then start S4 again.
 - **Expected:** The caller cannot receive a decision from S4; the service or gateway returns an availability error. No successful assessment should be reported as persisted.
-- **Observed HTTP response and correlation-ID logs:** Not run yet.
-- **Correction:** Not applicable until the scenario is run.
+- **Observed:** The health request failed with a connection-refused error while S4 was stopped. The S4 container restarted and returned to healthy status.
+- **Correction:** Not applicable; the observed behavior matched the expectation.
 
 ### Scenario 3: duplicate delivery and RabbitMQ outage
 
@@ -49,4 +49,8 @@ The scenarios below remain to be executed. Capture actual responses and logs, in
 
 ## 6. Delivery status
 
-S4's consumer implementation and report are prepared, but the full exercise is not verified. Remaining items are the shared broker URL, S2 Outbox implementation, the joint broker outage/duplicate-delivery scenario, dependency outage scenarios, and an end-to-end timeout budget. Django is not available in the active Python environment, so migration generation and application tests could not run; the migration is included but must be verified in the project environment. No actual event from S2 has been observed.
+The backend suite passed in Docker: **251 passed, 3 skipped**. The skipped tests are optional live-neighbour contract checks; `NEIGHBOR_BASE_URL` was not set. `manage.py check` reported no issues, `makemigrations --check --dry-run` reported no model changes, and Ruff passed on the changed Python files. The test suite used a fresh PostgreSQL test database and applied migration `0004_ledger_event_velocity`.
+
+The full cross-service exercise is not verified yet. The remaining items are the shared broker URL, S2 Outbox implementation, a real `EntryPosted` delivery, the joint duplicate-delivery/RabbitMQ outage test, and the end-to-end timeout budget.
+
+**Local database note:** The pre-existing Compose database volume has a legacy `risk_assessments` schema (`source_iban`/`destination_iban`, without current account fields), even though Django records migrations `0001` through `0004` as applied. The fresh test database matches the current models, but the persistent local database does not. It was not reset or rewritten because it may contain existing data. Use a backed-up, correctly migrated database before demonstrating assessment persistence from that existing volume; S4 now returns 503 if a database error prevents saving a decision.

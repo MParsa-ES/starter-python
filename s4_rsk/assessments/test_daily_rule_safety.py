@@ -5,7 +5,7 @@ from assessments.models import DecisionType, TransferType
 from rules.models import RiskRule
 
 
-def test_daily_limit_requires_ledger_history():
+def test_daily_limit_requires_complete_velocity_data():
     context = EvaluationContext(
         transaction_id=uuid4(),
         transfer_type=TransferType.INTERNAL,
@@ -21,5 +21,5 @@ def test_daily_limit_requires_ledger_history():
     result = evaluate_rules(context, [rule])
 
     assert result.decision == DecisionType.REVIEW
-    assert result.reasons[0].code == "LEDGER_UNAVAILABLE"
+    assert result.reasons[0].code == "VELOCITY_DATA_INCOMPLETE"
     assert result.reasons[0].rule_id == rule.id

@@ -14,6 +14,7 @@ from assessments.engine import (
     EvaluationContext,
     evaluate_rules,
 )
+from assessments.ledger_events import daily_velocity_for_account, velocity_data_is_complete
 from assessments.models import (
     DecisionEvent,
     DecisionReason,
@@ -21,7 +22,6 @@ from assessments.models import (
     EventType,
     RiskAssessment,
 )
-from assessments.ledger_events import daily_velocity_for_account, velocity_data_is_complete
 from common.middleware import get_correlation_id
 from integrations.ledger_client import LedgerClient, LedgerHistory, assess_ledger_history
 from reviews.services import enqueue_review_item

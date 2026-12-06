@@ -7,12 +7,13 @@ from unittest.mock import patch
 import httpx
 import pytest
 from django.contrib.auth.models import Group, User
-from django.db import IntegrityError, close_old_connections, transaction
+from django.db import IntegrityError, OperationalError, close_old_connections, transaction
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
+from assessments.ledger_events import CONSUMER_NAME, process_entry_posted
 from assessments.models import (
     DecisionEvent,
     DecisionReason,
@@ -20,6 +21,7 @@ from assessments.models import (
     EventType,
     RiskAssessment,
     TransferType,
+    VelocityConsumerState,
 )
 from assessments.services import evaluate_and_persist_assessment
 from common.openapi_contract import assert_response_matches
@@ -76,6 +78,25 @@ class TestRiskAssessmentCreateAPI:
     """
     Tests for POST /api/v1/risk-assessments (US-01A).
     """
+
+    def test_database_failure_returns_503_problem_detail(
+        self, api_client: APIClient, valid_internal_payload: dict, monkeypatch
+    ):
+        def fail_to_persist(**kwargs):
+            raise OperationalError("database unavailable")
+
+        monkeypatch.setattr("assessments.views.evaluate_and_persist_assessment", fail_to_persist)
+        response = api_client.post(
+            reverse("risk-assessment-create"),
+            data=valid_internal_payload,
+            format="json",
+            HTTP_X_CORRELATION_ID="session09-s4-database-outage",
+        )
+
+        assert response.status_code == 503
+        assert response["Content-Type"].startswith("application/problem+json")
+        assert response.json()["code"] == "SERVICE_UNAVAILABLE"
+        assert response.json()["correlation_id"] == "session09-s4-database-outage"
 
     def test_create_internal_assessment_success_persists_records(
         self, api_client: APIClient, valid_internal_payload: dict
@@ -653,6 +674,29 @@ class TestRiskAssessmentLedgerIntegration:
     Tests verifying S2-LDG ledger history wiring inside evaluate_and_persist_assessment (US-01B).
     """
 
+    def test_closed_s2_endpoint_returns_successful_review(self, api_client, valid_internal_payload, monkeypatch):
+        monkeypatch.setenv("NEIGHBOR_BASE_URL", "http://127.0.0.1:65534")
+        RiskRule.objects.create(
+            name="Daily velocity unavailable",
+            type=RiskRule.Type.AMOUNT_LIMIT,
+            parameters={"max_amount": 10_000_000, "max_daily_count": 50},
+            enabled=True,
+        )
+
+        response = api_client.post(
+            reverse("risk-assessment-create"),
+            data=valid_internal_payload,
+            format="json",
+            HTTP_X_CORRELATION_ID="session09-s2-outage-check",
+        )
+
+        assert response.status_code == 201
+        assert response.json()["decision"] == DecisionType.REVIEW
+        assert {reason["code"] for reason in response.json()["reasons"]} == {
+            "LEDGER_UNAVAILABLE",
+            "VELOCITY_DATA_INCOMPLETE",
+        }
+
     def test_unknown_source_account_in_ledger_forces_review(self, valid_internal_payload: dict):
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(
@@ -729,6 +773,40 @@ class TestRiskAssessmentLedgerIntegration:
             )
 
         client = LedgerClient("http://s2-ldg.test", transport=httpx.MockTransport(handler))
+        now = timezone.now().replace(microsecond=0)
+        entry_id = uuid.uuid4()
+        source_account_id = uuid.UUID(valid_internal_payload["source_account_id"])
+        process_entry_posted(
+            {
+                "event_id": str(uuid.uuid4()),
+                "event_type": "EntryPosted",
+                "event_version": 1,
+                "occurred_at": now.isoformat(),
+                "producer": "ledger",
+                "correlation_id": "daily-counter-test",
+                "aggregate_id": str(entry_id),
+                "data": {
+                    "entry_id": str(entry_id),
+                    "entry_number": 1,
+                    "entry_type": "TRANSFER_INTERNAL",
+                    "reference_id": str(uuid.uuid4()),
+                    "posted_at": now.isoformat(),
+                    "reverses_entry_id": None,
+                    "currency": "IRR",
+                    "lines": [
+                        {"account_id": str(source_account_id), "direction": "DEBIT", "amount": 2_000_000},
+                        {"account_id": str(uuid.uuid4()), "direction": "CREDIT", "amount": 2_000_000},
+                    ],
+                },
+            }
+        )
+        VelocityConsumerState.objects.filter(consumer=CONSUMER_NAME).update(
+            queue_created_at=now - timedelta(minutes=11),
+            pending_messages=0,
+            dead_letter_messages=0,
+            broker_connected=True,
+            last_heartbeat_at=now,
+        )
         assessment = evaluate_and_persist_assessment(
             transaction_id=uuid.UUID(valid_internal_payload["transaction_id"]),
             transfer_type=valid_internal_payload["transfer_type"],

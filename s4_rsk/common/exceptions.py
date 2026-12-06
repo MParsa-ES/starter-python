@@ -1,3 +1,4 @@
+from django.db import DatabaseError
 from django.http import Http404
 from rest_framework import status
 from rest_framework.exceptions import (
@@ -37,6 +38,20 @@ def rfc9457_exception_handler(exc, context):
     GEN-06: Returns errors in RFC 9457 format with Content-Type: application/problem+json.
     """
     correlation_id = get_correlation_id()
+
+    if isinstance(exc, DatabaseError):
+        return Response(
+            {
+                "type": "https://errors.labbank.example/service-unavailable",
+                "title": "Service unavailable",
+                "status": status.HTTP_503_SERVICE_UNAVAILABLE,
+                "code": "SERVICE_UNAVAILABLE",
+                "detail": "S4 could not complete or persist the request because its database is unavailable.",
+                "correlation_id": correlation_id,
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content_type="application/problem+json",
+        )
 
     if isinstance(exc, LabBankAPIException):
         payload = {
