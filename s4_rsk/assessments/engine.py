@@ -7,7 +7,6 @@ from django.apps import apps
 from assessments.models import DecisionType, TransferType
 from integrations.ledger_client import (
     STATUS_ACCOUNT_NOT_FOUND,
-    STATUS_OK,
     LedgerHistory,
 )
 from rules.models import RiskRule
@@ -34,6 +33,9 @@ class EvaluationContext:
     amount: int
     currency: str
     ledger_history: LedgerHistory | None = None
+    velocity_data_complete: bool = False
+    velocity_debit_count: int = 0
+    velocity_debit_amount: int = 0
 
     @property
     def destination_target(self) -> str:
@@ -104,11 +106,12 @@ def _evaluate_amount_limit(ctx: EvaluationContext, rule: RiskRule) -> list[RuleM
             )
         )
 
-    if ctx.ledger_history is None and any(key in params for key in ("max_daily_amount", "max_daily_count")):
+    has_daily_limit = any(key in params for key in ("max_daily_amount", "max_daily_count"))
+    if has_daily_limit and not ctx.velocity_data_complete:
         matches.append(
             RuleMatch(
-                code="LEDGER_UNAVAILABLE",
-                message="Daily limits cannot be evaluated without ledger history.",
+                code="VELOCITY_DATA_INCOMPLETE",
+                message="Daily velocity data is incomplete; manual review is required.",
                 decision=DecisionType.REVIEW,
                 rule_id=rule.id,
                 rule_revision=rule.revision,
@@ -116,12 +119,10 @@ def _evaluate_amount_limit(ctx: EvaluationContext, rule: RiskRule) -> list[RuleM
             )
         )
 
-    if ctx.ledger_history is not None and ctx.ledger_history.status == STATUS_OK:
-        prior_entries = ctx.ledger_history.entries
-
+    if has_daily_limit and ctx.velocity_data_complete:
         max_daily_amount = params.get("max_daily_amount")
         if not isinstance(max_daily_amount, bool) and isinstance(max_daily_amount, int):
-            cumulative_amount = sum(entry.amount for entry in prior_entries) + ctx.amount
+            cumulative_amount = ctx.velocity_debit_amount + ctx.amount
             if cumulative_amount > max_daily_amount:
                 matches.append(
                     RuleMatch(
@@ -139,7 +140,7 @@ def _evaluate_amount_limit(ctx: EvaluationContext, rule: RiskRule) -> list[RuleM
 
         max_daily_count = params.get("max_daily_count")
         if not isinstance(max_daily_count, bool) and isinstance(max_daily_count, int):
-            cumulative_count = len(prior_entries) + 1
+            cumulative_count = ctx.velocity_debit_count + 1
             if cumulative_count > max_daily_count:
                 matches.append(
                     RuleMatch(

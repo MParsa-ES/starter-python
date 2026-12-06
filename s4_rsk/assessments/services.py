@@ -21,6 +21,7 @@ from assessments.models import (
     EventType,
     RiskAssessment,
 )
+from assessments.ledger_events import daily_velocity_for_account, velocity_data_is_complete
 from common.middleware import get_correlation_id
 from integrations.ledger_client import LedgerClient, LedgerHistory, assess_ledger_history
 from reviews.services import enqueue_review_item
@@ -109,6 +110,16 @@ def evaluate_and_persist_assessment(
             correlation_id=correlation_id,
         )
 
+    tehran_now = evaluated_at.astimezone(settings.BUSINESS_TIMEZONE)
+    tehran_day_start = tehran_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    velocity_since = tehran_day_start.astimezone(UTC)
+    velocity_complete = velocity_data_is_complete(now=evaluated_at)
+    velocity_count, velocity_amount = (0, 0)
+    if velocity_complete:
+        velocity_count, velocity_amount = daily_velocity_for_account(
+            source_account_id, since=velocity_since, until=evaluated_at
+        )
+
     ctx = EvaluationContext(
         transaction_id=transaction_id,
         transfer_type=transfer_type,
@@ -118,6 +129,9 @@ def evaluate_and_persist_assessment(
         amount=amount,
         currency=currency,
         ledger_history=ledger_history,
+        velocity_data_complete=velocity_complete,
+        velocity_debit_count=velocity_count,
+        velocity_debit_amount=velocity_amount,
     )
     active_rules = list_active_rules(as_of=evaluated_at)
     result = evaluate_rules(ctx, active_rules)

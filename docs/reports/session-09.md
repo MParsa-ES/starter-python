@@ -1,4 +1,4 @@
-# Session 09 report — S4-RSK (implementation status)
+# Session 09 report — S4-RSK
 
 ## 1. Communication policy
 
@@ -6,7 +6,7 @@ See [the S4 resilience policy](../resilience.md). S4 reads recent debit history 
 
 ## 2. Idempotency
 
-The assessment endpoint accepts `Idempotency-Key`. S4 stores the key, caller, request fingerprint, and response in `rsk_assessment_create_requests` in the same database transaction as the assessment. The database uniqueness constraint and locking prevent a repeated key from creating a second assessment. The same caller and same payload replay the stored response; reuse by a different caller or with a different payload returns 409 `IDEMPOTENCY_KEY_REUSED`. The current implementation has no retention cleanup, so records are kept indefinitely. The codebase has tests for initial creation, replay, conflict, and concurrent use; no new test run is claimed in this report.
+The assessment endpoint accepts `Idempotency-Key`. S4 stores the key, caller, request fingerprint, and response in `rsk_assessment_create_requests` in the same database transaction as the assessment. The database uniqueness constraint and locking prevent a repeated key from creating a second assessment. The same caller and same payload replay the stored response; reuse by a different caller or with a different payload returns 409 `IDEMPOTENCY_KEY_REUSED`. The current implementation has no retention cleanup, so records are kept indefinitely.
 
 ## 3. Timeout and retry
 
@@ -14,11 +14,15 @@ S2-LDG history is a read-only GET. `LEDGER_TIMEOUT_MS` defaults to 500 ms per at
 
 ## 4. `EntryPosted` event
 
-The required durable consumer, processed-event deduplication, and database-backed velocity counter are not implemented. The sample event suggests that debit lines carry `account_id`, `direction`, `amount.amount`, and `amount.currency`; S2 must confirm the exact contract fields before implementation. The proposed completeness rule is REVIEW for the first 10 minutes after the durable queue is initially created and whenever it has pending messages. Counters must be keyed by the Tehran business-day window using `occurred_at`, not message arrival time. The consumer must commit the event ID and counter update before acknowledging the message. While data is incomplete, return successful `REVIEW` / `VELOCITY_DATA_INCOMPLETE` unless an independent rule yields DENY.
+S4 implements a RabbitMQ consumer bound to durable topic exchange `labbank.events`, routing key `ledger.EntryPosted`, and durable queue `risk.velocity-counters`. It reads connection settings from `RABBITMQ_URL`. A migration adds a durable inbox keyed by `event_id`, persisted entry/debit facts, and consumer completeness state. The event ID and entry facts commit in one database transaction; RabbitMQ is ACKed only after commit. Repeated delivery with the same `event_id` is ignored. Invalid messages go to `risk.velocity-counters.dlq`.
+
+S4 accepts S2's proposed `data` fields: `entry_id`, `entry_number`, `entry_type`, `reference_id`, `posted_at`, `reverses_entry_id`, `currency`, and `lines[]` containing scalar `amount`. Velocity uses the envelope `occurred_at` in the Tehran business-day window. S4 currently counts `TRANSFER_INTERNAL` and `TRANSFER_EXTERNAL`. Its proposed full-reversal policy excludes the original entry from count and amount and does not count the reversal document. S2 must confirm full-reversal semantics and exact transfer `entry_type` values. S2's Outbox producer and the shared broker URL are not yet available, so joint delivery has not been verified.
+
+Velocity data is incomplete for the first 10 minutes after S4 first declares the durable queue and whenever the queue has pending messages, the dead-letter queue contains rejected events, or the broker heartbeat has been missing for over 30 seconds. In that state a daily velocity rule yields successful `REVIEW` / `VELOCITY_DATA_INCOMPLETE`, unless an independent rule yields DENY.
 
 ## 5. Fault-injection scenarios and observations
 
-These scenarios remain to be executed. Do not fill the observation fields with expected results; capture actual responses and logs, including `X-Correlation-ID`, when running them.
+The scenarios below remain to be executed. Capture actual responses and logs, including `X-Correlation-ID`; the expected results are not observations.
 
 ### Scenario 1: S2-LDG unavailable
 
@@ -34,6 +38,13 @@ These scenarios remain to be executed. Do not fill the observation fields with e
 - **Observed HTTP response and correlation-ID logs:** Not run yet.
 - **Correction:** Not applicable until the scenario is run.
 
+### Scenario 3: duplicate delivery and RabbitMQ outage
+
+- **Run:** Point S2 and S4 to the same RabbitMQ broker, post a ledger entry, replay its event, then stop RabbitMQ, post another entry, and restart RabbitMQ.
+- **Expected:** The first event changes S4 velocity history once; its duplicate has no additional effect. While RabbitMQ is stopped, S2 commits its entry and Outbox row; after restart, the publisher delivers the event and S4 processes it once.
+- **Observed response, database state, and correlation-ID logs:** Not run; S2's Outbox producer and shared broker are pending.
+- **Correction:** Not applicable until the shared scenario is run.
+
 ## 6. Delivery status
 
-This is a truthful progress report, not evidence that the full exercise is complete. Remaining implementation and evidence: durable RabbitMQ consumer and counter, queue completeness state, S2 agreement on `EntryPosted` fields, end-to-end deadline, outage/duplicate-delivery scenarios, and deployment/release verification. No real event payload from S2 is available because the producer is not implemented yet.
+S4's consumer implementation and report are prepared, but the full exercise is not verified. Remaining items are S2 confirmation of full versus partial reversal semantics and exact transfer type values, the shared broker URL, S2 Outbox implementation, the joint broker outage/duplicate-delivery scenario, dependency outage scenarios, and an end-to-end timeout budget. Django is not installed in the current environment, so migration generation and application tests could not run; the migration is included but must be verified in the project environment. No actual event from S2 has been observed.

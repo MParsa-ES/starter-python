@@ -14,15 +14,22 @@ page.
 
 ## Events and completeness
 
-S4's required durable `ledger.EntryPosted` consumer and persistent velocity
-counter are not implemented yet. The proposed complete-data rule is explicit
-and testable: data is incomplete during the first 10 minutes after the durable
-consumer queue is first declared, or while the queue has unprocessed messages.
-The queue creation timestamp and counters must be stored in S4's database.
-Debit totals/counts must use each entry's `occurred_at` in the Tehran business
-day, not message arrival time. Process each `event_id` once in a database
-transaction, update the counter, commit, and only then acknowledge RabbitMQ.
-Repeated delivery must not increment the counter again.
+S4 consumes `ledger.EntryPosted` from durable queue `risk.velocity-counters`,
+bound to durable topic exchange `labbank.events` with routing key
+`ledger.EntryPosted`. The consumer uses `RABBITMQ_URL`. It records the envelope
+`event_id` and entry/debit facts in one database transaction, then ACKs the
+RabbitMQ delivery. Repeated delivery with the same `event_id` does not insert or
+count the entry twice. Malformed messages are rejected to the durable DLQ
+`risk.velocity-counters.dlq`.
+
+The complete-data rule is explicit and testable: data is incomplete during the
+first 10 minutes after S4 first declares the durable queue, or while the queue
+has unprocessed messages, the dead-letter queue contains rejected events, or
+the broker heartbeat has been missing for more than 30 seconds. The queue
+initialization time, broker heartbeat, and pending-message state are stored in
+S4's database. Debit totals/counts use each event's
+`occurred_at` in the Tehran business day, not message arrival time. Current
+counted entry types are `TRANSFER_INTERNAL` and `TRANSFER_EXTERNAL`.
 
 While the event-derived data is incomplete, S4 should still evaluate every
 independent rule. If no rule produces DENY, it should persist and return a
@@ -33,12 +40,16 @@ fails after retry, S4 similarly returns successful `REVIEW` with
 HTTP 503 only when S4 itself cannot decide or persist the result, such as its
 own database being unavailable; a caller deadline may surface as HTTP 504.
 
-The sample `EntryPosted` envelope indicates the event fields S4 needs:
-`event_id`, `occurred_at`, and `data.lines[]` entries with `account_id`,
-`direction`, `amount.amount`, and `amount.currency`. This is a proposed mapping
-from the provided example, not an agreed S2 contract. Confirm field names and
-semantics with S2 before implementing the consumer. The producer has not yet
-implemented the event, according to the team's update.
+The S2 proposal was accepted by S4 for the envelope and the `data` field names:
+`entry_id`, `entry_number`, `entry_type`, `reference_id`, `posted_at`,
+`reverses_entry_id`, `currency`, and `lines[]` with scalar `amount`. The
+consumer requires `occurred_at` from the envelope. S4's provisional reversal
+policy treats `reverses_entry_id` as a full reversal: exclude the original entry
+from velocity amount and count, and do not count the reversal document. S2 still
+needs to confirm full-reversal semantics, the full list of transfer entry types,
+and the shared broker URL before joint verification. Partial reversals cannot be
+represented safely by the current proposal without additional line-level
+reversal data.
 
 ## Neighbour outage behavior
 

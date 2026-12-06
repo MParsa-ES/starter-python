@@ -268,3 +268,55 @@ class AssessmentCreateRequest(models.Model):
 
     def __str__(self):
         return f"AssessmentIdempotency({self.key})"
+
+
+class ProcessedLedgerEvent(models.Model):
+    """Durable inbox marker for at-least-once EntryPosted deliveries."""
+
+    event_id = models.UUIDField(primary_key=True)
+    processed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "rsk_processed_ledger_events"
+
+
+class VelocityConsumerState(models.Model):
+    """Persisted queue warm-up and backlog state for safe velocity decisions."""
+
+    consumer = models.CharField(max_length=64, primary_key=True, default="risk.velocity-counters")
+    queue_created_at = models.DateTimeField()
+    pending_messages = models.PositiveIntegerField(default=0)
+    dead_letter_messages = models.PositiveIntegerField(default=0)
+    broker_connected = models.BooleanField(default=False)
+    last_heartbeat_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "rsk_velocity_consumer_state"
+
+
+class VelocityLedgerEntry(models.Model):
+    """Posted ledger entry facts used to calculate daily velocity by occurred_at."""
+
+    entry_id = models.UUIDField(primary_key=True)
+    entry_type = models.CharField(max_length=64)
+    occurred_at = models.DateTimeField(db_index=True)
+    reverses_entry_id = models.UUIDField(null=True, blank=True, db_index=True)
+    counts_toward_velocity = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = "rsk_velocity_ledger_entries"
+
+
+class VelocityDebitLine(models.Model):
+    """Debit amount posted to one account in a ledger entry."""
+
+    entry = models.ForeignKey(VelocityLedgerEntry, on_delete=models.CASCADE, related_name="debit_lines")
+    line_number = models.PositiveSmallIntegerField()
+    account_id = models.UUIDField(db_index=True)
+    amount = models.PositiveBigIntegerField()
+
+    class Meta:
+        db_table = "rsk_velocity_debit_lines"
+        constraints = [
+            models.UniqueConstraint(fields=["entry", "line_number"], name="uq_velocity_entry_line")
+        ]
