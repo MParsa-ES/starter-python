@@ -80,7 +80,9 @@ def _validate_event(envelope):
         and reverses_entry_id is None
     ):
         raise InvalidLedgerEvent(f"unsupported transfer entry_type: {entry_type}")
-    _uuid(envelope.get("aggregate_id"), "aggregate_id")
+    aggregate_id = _uuid(envelope.get("aggregate_id"), "aggregate_id")
+    if aggregate_id != entry_id:
+        raise InvalidLedgerEvent("aggregate_id must equal data.entry_id")
     _uuid(data.get("reference_id"), "data.reference_id")
     entry_number = data.get("entry_number")
     if (
@@ -89,7 +91,13 @@ def _validate_event(envelope):
         or not 1 <= entry_number <= MAX_INT64
     ):
         raise InvalidLedgerEvent("data.entry_number must be a positive integer")
-    _timestamp(data.get("posted_at"), "data.posted_at")
+    posted_at = _timestamp(data.get("posted_at"), "data.posted_at")
+    if occurred_at != posted_at:
+        raise InvalidLedgerEvent("occurred_at must equal data.posted_at")
+    if (entry_type == "REVERSAL") != (reverses_entry_id is not None):
+        raise InvalidLedgerEvent(
+            "REVERSAL entries must reference the original entry, and only REVERSAL may do so"
+        )
     if data.get("currency") != "IRR":
         raise InvalidLedgerEvent("data.currency must be IRR")
     lines = data.get("lines")

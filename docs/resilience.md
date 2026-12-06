@@ -40,16 +40,17 @@ fails after retry, S4 similarly returns successful `REVIEW` with
 HTTP 503 only when S4 itself cannot decide or persist the result, such as its
 own database being unavailable; a caller deadline may surface as HTTP 504.
 
-The S2 proposal was accepted by S4 for the envelope and the `data` field names:
-`entry_id`, `entry_number`, `entry_type`, `reference_id`, `posted_at`,
-`reverses_entry_id`, `currency`, and `lines[]` with scalar `amount`. The
-consumer requires `occurred_at` from the envelope. S4's provisional reversal
-policy treats `reverses_entry_id` as a full reversal: exclude the original entry
-from velocity amount and count, and do not count the reversal document. S2 still
-needs to confirm full-reversal semantics, the full list of transfer entry types,
-and the shared broker URL before joint verification. Partial reversals cannot be
-represented safely by the current proposal without additional line-level
-reversal data.
+S2 confirmed the envelope and `data` field names: `entry_id`, `entry_number`,
+`entry_type`, `reference_id`, `posted_at`, `reverses_entry_id`, `currency`, and
+`lines[]` with scalar `amount`. `aggregate_id` equals `entry_id`, and envelope
+`occurred_at` equals the UTC `posted_at` time. S4 validates both equalities.
+`TRANSFER_INTERNAL` and `TRANSFER_EXTERNAL` count only their `DEBIT` lines;
+`OPENING_BALANCE`, `ADJUSTMENT`, and `REVERSAL` are not counted independently.
+For a full `REVERSAL`, S4 excludes the original entry's debit amount and count
+from the original `occurred_at` day. It also stores a reversal that arrives
+before its original, so the original remains excluded when it later arrives.
+S2 confirmed partial reversals are not supported in this contract. The shared
+broker URL is still pending before joint verification.
 
 ## Neighbour outage behavior
 
