@@ -1,32 +1,38 @@
-# React + TypeScript + Vite
+# LabBank S4-RSK Frontend Console
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Web console for the **S4-RSK (Risk & Fraud)** service, built with React 19, TypeScript, Vite, and `openapi-fetch` (types generated from `../openapi/s4_rsk.yaml`).
 
-Currently, two official plugins are available:
+## Console Routes
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Route | Story | Description |
+|---|---|---|
+| `/login` | Auth | JWT sign-in (`/api/v1/auth/token/`), automatic refresh on 401, revoke on sign-out |
+| `/dashboard` | US-03 | Risk statistics for half-open UTC `[start, end)`, KPI cards, SVG breakdown & live queue snapshot |
+| `/reviews` | US-04 | Manual review queue (`OPEN / CLAIMED / DECIDED`), atomic claim & mandatory-reason final decision |
+| `/history` | US-06 | Bounded decision event search & chronological append-only transaction timeline |
+| `/explanations` | US-08 | Recorded decision reasons lookup by `decision_id` |
+| `/rules` | US-02 | Risk rule CRUD with optimistic concurrency (`expected_revision`) and audit history |
+| `/blocklist` | US-05 | Iranian IBAN blocklist management with idempotent creation and soft delete |
+| `/health` | GEN-10 | Backend health probe & RFC 9457 Problem Details viewer |
 
-## React Compiler
+## Security Note
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Access and refresh JWTs are kept strictly in React memory (`src/auth/AuthProvider.tsx`) and are never written to `localStorage` or `sessionStorage`.
 
-## Expanding the Oxlint configuration
+## Folder Structure (`src/`)
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
+- `api/` — Typed `openapi-fetch` client, generated OpenAPI schema (`schema.d.ts`), and RFC 9457 helpers
+- `auth/` — In-memory JWT context and provider
+- `components/` — Shared console layout (`AppShell`) and `ProblemDetails` alert component
+- `pages/` — Route views and their Vitest component tests
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
+## Commands
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+```bash
+npm ci              # Install locked dependencies
+npm run dev         # Start Vite dev server (proxies /api to http://localhost:8084)
+npm run gen:api     # Regenerate src/api/schema.d.ts after OpenAPI changes
+npm run lint        # Run oxlint
+npx tsc -b --noEmit # TypeScript type check
+npm test            # Run Vitest suite
+npm run build       # Production build
