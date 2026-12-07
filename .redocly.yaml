@@ -6,3 +6,4 @@ rules:
   info-license: off
   operation-operationId: error
   operation-4xx-response: error
+  no-path-trailing-slash: off
