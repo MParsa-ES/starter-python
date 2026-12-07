@@ -1,4 +1,16 @@
 services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   s4-rsk-db:
     image: postgres:16-alpine
     container_name: s4-rsk-db
@@ -27,6 +39,7 @@ services:
       POSTGRES_HOST: s4-rsk-db
       POSTGRES_PORT: 5432
       PORT: 8084
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/%2F}
     ports:
       - "8084:8084"
     depends_on:
@@ -37,6 +50,27 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+
+  s4-rsk-velocity-consumer:
+    build: .
+    container_name: s4-rsk-velocity-consumer
+    restart: unless-stopped
+    env_file:
+      - s4_rsk/.env
+    volumes:
+      - .:/app
+    environment:
+      POSTGRES_HOST: s4-rsk-db
+      POSTGRES_PORT: 5432
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/%2F}
+    command: ["python", "s4_rsk/manage.py", "consume_entryposted"]
+    depends_on:
+      s4-rsk-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      s4-rsk:
+        condition: service_healthy
 
   s4-rsk-frontend:
     build:

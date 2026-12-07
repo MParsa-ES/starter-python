@@ -13,7 +13,10 @@ Status of the integration: this module is the tested client. It is not yet calle
 
 from __future__ import annotations
 
+import logging
 import os
+import random
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import quote
@@ -22,12 +25,14 @@ from uuid import UUID
 import httpx
 
 DEFAULT_TIMEOUT_SECONDS = 2.0
+MAX_ATTEMPTS = 3
 MAX_PAGES = 10
 ENTRIES_PATH = "/api/v1/accounts/{account_id}/entries"
 
 STATUS_OK = "OK"
 STATUS_ACCOUNT_NOT_FOUND = "ACCOUNT_NOT_FOUND"
 STATUS_LEDGER_UNAVAILABLE = "LEDGER_UNAVAILABLE"
+logger = logging.getLogger(__name__)
 
 
 class LedgerError(Exception):
@@ -102,12 +107,16 @@ class LedgerClient:
         self,
         base_url: str | None = None,
         *,
-        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        timeout: float | None = None,
         transport: httpx.BaseTransport | None = None,
         token: str | None = None,
     ):
         self._base_url = resolve_base_url(base_url)
-        self._timeout = timeout
+        self._timeout = timeout if timeout is not None else float(
+            os.environ.get("LEDGER_TIMEOUT_MS", "500")
+        ) / 1000
+        if self._timeout <= 0:
+            raise ValueError("Ledger timeout must be positive")
         self._transport = transport
         self._token = token
 
@@ -126,10 +135,28 @@ class LedgerClient:
                 params = {"direction": "DEBIT", "from": since.isoformat(), "limit": 200}
                 if cursor:
                     params["cursor"] = cursor
-                try:
-                    response = http.get(url, params=params, headers=headers)
-                except httpx.HTTPError as exc:  # timeout, connection refused, protocol error
-                    raise LedgerUnavailable(f"Ledger request failed: {type(exc).__name__}") from exc
+                for attempt in range(1, MAX_ATTEMPTS + 1):
+                    try:
+                        response = http.get(url, params=params, headers=headers)
+                    except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                        logger.warning(
+                            "ledger attempt=%s result=%s correlation_id=%s", attempt, type(exc).__name__, correlation_id
+                        )
+                        if attempt == MAX_ATTEMPTS:
+                            raise LedgerUnavailable(f"Ledger request failed: {type(exc).__name__}") from exc
+                    except httpx.HTTPError as exc:
+                        logger.warning(
+                            "ledger attempt=%s result=%s correlation_id=%s", attempt, type(exc).__name__, correlation_id
+                        )
+                        raise LedgerError(f"Ledger request failed: {type(exc).__name__}") from exc
+                    else:
+                        logger.info(
+                            "ledger attempt=%s result=%s correlation_id=%s",
+                            attempt, response.status_code, correlation_id,
+                        )
+                        if response.status_code not in (429, 502, 503, 504) or attempt == MAX_ATTEMPTS:
+                            break
+                    time.sleep(random.uniform(0, 0.1 * (2 ** (attempt - 1))))
 
                 if response.status_code == 404:
                     raise LedgerAccountNotFound(str(account_id))
