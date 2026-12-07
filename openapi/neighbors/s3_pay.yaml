@@ -1,0 +1,151 @@
+# Agreed contract for the S3-PAY callback endpoint that S4-RSK calls when an
+# assessment initially marked as REVIEW receives a final manual decision (US-07).
+openapi: 3.1.0
+info:
+  title: S3-PAY risk decision callback (agreed neighbor contract)
+  version: 1.0.0
+  description: |
+    Consumer-side OpenAPI 3.1 contract for S4-RSK -> S3-PAY asynchronous notification
+    when a manual review item transitions to DECIDED (`APPROVE` or `REJECT`).
+servers:
+  - url: http://localhost:8083
+    description: Local development
+  - url: http://payment:8083
+    description: Internal Docker staging network (labbank-platform)
+security:
+  - bearerAuth: []
+tags:
+  - name: Risk Callbacks
+    description: Asynchronous final risk decision notifications delivered by S4-RSK.
+paths:
+  /api/v1/transfers/{transaction_id}/risk-decision:
+    post:
+      tags: [Risk Callbacks]
+      operationId: receiveManualRiskDecision
+      summary: Receive final manual APPROVE/REJECT decision from S4-RSK
+      description: |
+        Called by S4-RSK's delivery worker after an operator submits a final decision on a
+        `REVIEW` transfer.
+
+        - `transaction_id` in the path and request body must match the original S3 transfer ID.
+        - `decision_id` must match the initial assessment ID issued by `POST /api/v1/risk-assessments`.
+        - `evaluated_at` is the UTC timestamp of the operator's final decision (not the initial evaluation).
+        - `Idempotency-Key` carries S4-RSK's `delivery_id` (UUIDv7) and remains unchanged across retries.
+        - Retry policy: retry with the same `delivery_id` and payload on `503` or network errors;
+          do not retry on `200`, `400`, `401`, `404`, or `409`.
+      parameters:
+        - name: transaction_id
+          in: path
+          required: true
+          description: Initial transfer identifier in S3-PAY; must match `transaction_id` in the body.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: S4-RSK `delivery_id` (UUIDv7); must remain identical across retries of the same delivery.
+          schema:
+            type: string
+            format: uuid
+        - name: X-Correlation-ID
+          in: header
+          required: true
+          description: Original correlation identifier (`<original_correlation_id>`) propagated from S4-RSK.
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualRiskDecisionCallback'
+            example:
+              decision_id: 0192f5a0-8a11-7b6c-8e4d-1a2b3c4d5e6f
+              transaction_id: 0192f5a0-7c1e-7d3a-9b2f-3c4d5e6f7a8b
+              decision: APPROVE
+              evaluated_at: '2026-12-05T10:15:00Z'
+              reasons:
+                - code: MANUAL_APPROVE
+                  message: Operator approved the transfer after manual review
+      responses:
+        '200':
+          description: Decision recorded, or already received with the same payload (do not retry).
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Bearer `<S4_CALLBACK_JWT>` token accepted by S3-PAY.
+  responses:
+    Problem:
+      description: RFC 9457 error response
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    DecisionReason:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        rule_id:
+          type: string
+          format: uuid
+        rule_revision:
+          type: integer
+          minimum: 1
+        rule_snapshot:
+          type: object
+          additionalProperties: true
+    ManualRiskDecisionCallback:
+      type: object
+      required: [decision_id, transaction_id, decision, evaluated_at, reasons]
+      properties:
+        decision_id:
+          type: string
+          format: uuid
+          description: Initial assessment ID issued by S4-RSK in POST /api/v1/risk-assessments.
+        transaction_id:
+          type: string
+          format: uuid
+          description: Initial transfer ID in S3-PAY; must match the path parameter.
+        decision:
+          type: string
+          enum: [APPROVE, REJECT]
+          description: Final human decision (only APPROVE or REJECT).
+        evaluated_at:
+          type: string
+          format: date-time
+          description: UTC timestamp when the operator finalized the manual decision.
+        reasons:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/DecisionReason'
+    Problem:
+      type: object
+      required: [type, title, status, code, detail, correlation_id]
+      properties:
+        type: {type: string, format: uri}
+        title: {type: string}
+        status: {type: integer, minimum: 400, maximum: 599}
+        code: {type: string}
+        detail: {type: string}
+        correlation_id: {type: string}
