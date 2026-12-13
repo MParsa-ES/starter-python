@@ -184,6 +184,19 @@ if not DEBUG and not S4_CALLBACK_PRIVATE_KEY_PEM:
     from django.core.exceptions import ImproperlyConfigured
 
     raise ImproperlyConfigured("Set S4_CALLBACK_PRIVATE_KEY_PEM when DEBUG=False.")
+if DEBUG and not S4_CALLBACK_PRIVATE_KEY_PEM:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    S4_CALLBACK_PRIVATE_KEY_PEM = (
+        rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        .private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        .decode("utf-8")
+    )
 
 # GEN-11: Structured JSON Logging with correlation_id & service name
 LOGGING = {

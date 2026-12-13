@@ -25,12 +25,16 @@ def _ephemeral_dev_private_key():
     return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
+@lru_cache(maxsize=4)
+def _parse_pem_private_key(normalized_pem: str):
+    return serialization.load_pem_private_key(normalized_pem.encode("utf-8"), password=None)
+
+
 def load_callback_private_key():
     """Return the RSA private key configured in settings (or an ephemeral key in DEBUG)."""
     raw_pem = (getattr(settings, "S4_CALLBACK_PRIVATE_KEY_PEM", "") or "").strip()
     if raw_pem:
-        normalized_pem = raw_pem.replace("\\n", "\n").encode("utf-8")
-        return serialization.load_pem_private_key(normalized_pem, password=None)
+        return _parse_pem_private_key(raw_pem.replace("\\n", "\n"))
     if getattr(settings, "DEBUG", False):
         return _ephemeral_dev_private_key()
     raise ImproperlyConfigured("S4_CALLBACK_PRIVATE_KEY_PEM must be configured when DEBUG=False.")
