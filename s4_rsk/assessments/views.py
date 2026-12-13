@@ -21,7 +21,11 @@ from assessments.serializers import (
     RiskAssessmentRequestSerializer,
     RiskAssessmentResponseSerializer,
 )
-from assessments.services import evaluate_and_persist_assessment
+from assessments.services import (
+    evaluate_and_persist_assessment,
+    fetch_ledger_history_for_assessment,
+)
+from common.concurrency import with_db_retry
 from common.exceptions import LabBankAPIException
 from common.pagination import LabBankCursorPagination
 from common.permissions import CanReadDecisionHistory, IsPaymentService
@@ -77,36 +81,71 @@ class RiskAssessmentCreateAPIView(APIView):
             json.dumps(request.data, sort_keys=True, separators=(",", ":"), cls=DjangoJSONEncoder).encode("utf-8")
         ).hexdigest()
 
-        with transaction.atomic():
-            record: AssessmentCreateRequest | None = None
-            if idempotency_key is not None:
-                record, created = AssessmentCreateRequest.objects.get_or_create(
-                    key=idempotency_key,
-                    defaults={"actor": request.user, "fingerprint": fingerprint},
+        if idempotency_key is not None:
+            existing = AssessmentCreateRequest.objects.filter(key=idempotency_key).first()
+            if existing is not None:
+                if existing.actor_id != request.user.pk or existing.fingerprint != fingerprint:
+                    raise LabBankAPIException(
+                        code="IDEMPOTENCY_KEY_REUSED",
+                        title="Conflict",
+                        detail="Idempotency key already used with a different request payload or caller.",
+                        status_code=status.HTTP_409_CONFLICT,
+                        type_slug="conflict",
+                    )
+                if existing.response is not None:
+                    return Response(existing.response, status=status.HTTP_201_CREATED)
+
+        input_serializer = RiskAssessmentRequestSerializer(data=request.data)
+        input_serializer.is_valid(raise_exception=True)
+        validated_data = input_serializer.validated_data
+
+        # External HTTP call to S2-LDG MUST happen outside any locked DB transaction.
+        ledger_history = fetch_ledger_history_for_assessment(
+            source_account_id=validated_data["source_account_id"],
+        )
+
+        def _execute() -> Response:
+            with transaction.atomic():
+                record: AssessmentCreateRequest | None = None
+                if idempotency_key is not None:
+                    record, created = AssessmentCreateRequest.objects.get_or_create(
+                        key=idempotency_key,
+                        defaults={"actor": request.user, "fingerprint": fingerprint},
+                    )
+                    if not created:
+                        record = AssessmentCreateRequest.objects.select_for_update().get(pk=record.pk)
+                        if record.actor_id != request.user.pk or record.fingerprint != fingerprint:
+                            raise LabBankAPIException(
+                                code="IDEMPOTENCY_KEY_REUSED",
+                                title="Conflict",
+                                detail="Idempotency key already used with a different request payload or caller.",
+                                status_code=status.HTTP_409_CONFLICT,
+                                type_slug="conflict",
+                            )
+                        if record.response is None:
+                            raise LabBankAPIException(
+                                code="CONFLICT",
+                                title="Conflict",
+                                detail="A request with this Idempotency-Key is already in progress.",
+                                status_code=status.HTTP_409_CONFLICT,
+                                type_slug="conflict",
+                            )
+                        return Response(record.response, status=status.HTTP_201_CREATED)
+
+                assessment = evaluate_and_persist_assessment(
+                    **validated_data,
+                    ledger_history=ledger_history,
+                    ledger_history_prefetched=True,
                 )
-                if not created:
-                    record = AssessmentCreateRequest.objects.select_for_update().get(pk=record.pk)
-                    if record.actor_id != request.user.pk or record.fingerprint != fingerprint:
-                        raise LabBankAPIException(
-                            code="IDEMPOTENCY_KEY_REUSED",
-                            title="Conflict",
-                            detail="Idempotency key already used with a different request payload or caller.",
-                            status_code=status.HTTP_409_CONFLICT,
-                            type_slug="conflict",
-                        )
-                    return Response(record.response, status=status.HTTP_201_CREATED)
 
-            input_serializer = RiskAssessmentRequestSerializer(data=request.data)
-            input_serializer.is_valid(raise_exception=True)
+                data = dict(RiskAssessmentResponseSerializer(assessment).data)
+                if record is not None:
+                    record.response = data
+                    record.save(update_fields=["response"])
 
-            assessment = evaluate_and_persist_assessment(**input_serializer.validated_data)
+                return Response(data, status=status.HTTP_201_CREATED)
 
-            data = dict(RiskAssessmentResponseSerializer(assessment).data)
-            if record is not None:
-                record.response = data
-                record.save(update_fields=["response"])
-
-            return Response(data, status=status.HTTP_201_CREATED)
+        return with_db_retry(_execute)
 
 
 class RiskAssessmentDetailAPIView(APIView):

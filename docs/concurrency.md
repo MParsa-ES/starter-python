@@ -111,12 +111,17 @@ SELECT transaction_id, COUNT(*) AS decision_count
 - جزئیات: ۱۰ درخواست هم‌زمان `POST /api/v1/risk-assessments` با یک `transaction_id` و ۱۰ کلید `Idempotency-Key` متفاوت، پشت `threading.Barrier(10)` روی PostgreSQL واقعی؛ ۱۰ تکرار در CI و ۲۰ تکرار روی لپ‌تاپ.
 - نتیجه‌ی مورد انتظار: در پایگاه‌داده دقیقاً ۱ ردیف در `risk_assessments` (و ۱ `INITIAL_EVALUATION` در `rsk_decision_events`) برای آن `transaction_id`؛ پاسخ‌ها دقیقاً ۱ بار `201` و ۹ بار `409` با قالب Problem Details و کد `CONFLICT` (یا `ASSESSMENT_ALREADY_EXISTS`)؛ صفر پاسخ `500` و صفر پاسخ `503`.
 
-**اجرای قرمز پیش از رفع:** *(در مرحله‌ی ۲ پس از اجرای تست قرمز تکمیل می‌شود)*
+**اجرای قرمز پیش از رفع:**
+- کامیت قرمز: `d2e168f` (`test(session-10): add red concurrency test for single decision per transfer`)
+- خروجی اجرای محلی روی PostgreSQL 16 پیش از رفع:
+  `FAILED assessments/test_concurrency.py::test_ten_concurrent_assessments_same_transaction_id_persist_single_decision — AssertionError: Expected exactly one 201 Created, got statuses=[201, 201, 201, 201, 201, 201, 201, 201, 201, 201]` (هر ۱۰ درخواست هم‌زمان ۲۱۰/۲۰۱ گرفتند و ۱۰ ردیف تصمیم جداگانه برای یک `transaction_id` درج شد).
+- لینک اجرای CI قرمز: *(پس از Push روی GitHub جایگزین می‌شود)*
 
-**سازوکار رفع (برنامه‌ریزی‌شده):**
-- افزودن قید یکتایی `UniqueConstraint(fields=["transaction_id"], name="uq_rsk_assessment_transaction_id")` روی مدل `RiskAssessment` (`s4_rsk/assessments/models.py`) همراه با Migration سازگار با نسخه‌ی قبلی (با پاک‌سازی پیشاپیش هر ردیف تکراری احتمالی در همان Migration).
-- انتقال تماس بیرونی S2-LDG (`assess_ledger_history`) به **خارج از تراکنش پایگاه‌داده** (`s4_rsk/assessments/services.py`).
-- گرفتن خطای `IntegrityError` با `SQLSTATE = 23505` روی قید `uq_rsk_assessment_transaction_id` و تبدیل آن به پاسخ RFC 9457 با وضعیت `409` و کد `CONFLICT`؛ و تکرار محدود تراکنش (حداکثر ۳ بار) برای `40001` و `40P01` در `s4_rsk/common/concurrency.py` و `s4_rsk/common/exceptions.py`.
+**سازوکار رفع:**
+- افزودن قید یکتایی `UniqueConstraint(fields=["transaction_id"], name="uq_rsk_assessment_transaction_id")` روی مدل `RiskAssessment` (`s4_rsk/assessments/models.py`) همراه با Migration `s4_rsk/assessments/migrations/0005_unique_assessment_transaction_id.py` (با پاک‌سازی پیشاپیش هر ردیف تکراری احتمالی و سازگار با نسخه‌ی قبلی).
+- انتقال تماس بیرونی S2-LDG (`fetch_ledger_history_for_assessment`) به **قبل از آغاز `transaction.atomic()`** در `s4_rsk/assessments/services.py` و `s4_rsk/assessments/views.py`.
+- گرفتن خطای `IntegrityError` با `SQLSTATE = 23505` روی قید `uq_rsk_assessment_transaction_id` و تبدیل آن به پاسخ RFC 9457 با وضعیت `409` و کد `CONFLICT`؛ و تکرار محدود کل تراکنش (حداکثر ۳ بار) برای `40001` و `40P01` در `s4_rsk/common/concurrency.py` و `s4_rsk/common/exceptions.py`.
+- ADR: [ADR-003-single-decision-per-transfer.md](adr/ADR-003-single-decision-per-transfer.md)
 
 **قید پایگاه‌داده (خط آخر دفاع):**
 - قید `UNIQUE` با نام `uq_rsk_assessment_transaction_id` روی `risk_assessments (transaction_id)` در پایگاه‌داده.
@@ -131,6 +136,8 @@ SELECT transaction_id, COUNT(*) AS decision_count
 
 **تماس بیرونی داخل تراکنش:** پیش از رفع، تماس HTTP به سرویس همسایه S2-LDG (`assess_ledger_history`) داخل `@transaction.atomic` در `evaluate_and_persist_assessment` قرار داشت. در رفع این مرحله، این تماس پیش از آغاز تراکنش پایگاه‌داده انجام می‌شود تا قفل‌های PostgreSQL هرگز در انتظار شبکه نگه داشته نشوند.
 
-**اجرای سبز پس از رفع:** *(در مرحله‌ی ۲ تکمیل می‌شود)*
+**اجرای سبز پس از رفع:**
+- اجرای محلی روی PostgreSQL 16 با ۲۰ تکرار (`pytest assessments/test_concurrency.py --count=20`): **۲۰ از ۲۰ سبز (`20 passed in 68.59s`)**؛ در تمام تکرارها دقیقاً ۱ پاسخ `201`، ۹ پاسخ `409 CONFLICT` (قالب `application/problem+json`)، صفر پاسخ `500`/`503` و دقیقاً ۱ ردیف در `risk_assessments` ثبت شد.
+- لینک اجرای CI سبز (با ۱۰ تکرار): *(پس از Push روی GitHub جایگزین می‌شود)*
 
 **نتیجه با دو نمونه از سرویس:** *(در مرحله‌ی ۵ تکمیل می‌شود)*
