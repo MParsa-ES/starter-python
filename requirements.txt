@@ -5,6 +5,7 @@ asgiref==3.12.1
 attrs==26.1.0
 certifi==2026.10.19
 click==8.5.0
+cryptography>=44.0.0
 # Core Framework
 Django==5.1.15
 djangorestframework==3.17.2

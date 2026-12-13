@@ -24,4 +24,14 @@ ignore = [
 ]
 
 [lint.isort]
-known-first-party = ["config", "common", "assessments", "rules", "reviews", "blocklist", "integrations", "notifications"]
+known-first-party = [
+    "config",
+    "common",
+    "assessments",
+    "rules",
+    "reviews",
+    "blocklist",
+    "integrations",
+    "deliveries",
+    "notifications",
+]

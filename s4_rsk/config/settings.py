@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "assessments",
     "reviews",
     "blocklist",
+    "deliveries",
 ]
 
 MIDDLEWARE = [
@@ -160,15 +161,30 @@ SPECTACULAR_SETTINGS = {
     "OAS_VERSION": "3.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "ENUM_NAME_OVERRIDES": {
-            "DecisionEnum": ["APPROVE", "REJECT", "REVIEW"],
-            "ManualDecisionEnum": ["APPROVE", "REJECT"],
-        },
+        "DecisionEnum": ["APPROVE", "REJECT", "REVIEW"],
+        "ManualDecisionEnum": ["APPROVE", "REJECT"],
+    },
 }
 
 # Neighboring Services Configuration
 S3_PAY_BASE_URL = env("S3_PAY_BASE_URL", default="http://s3-pay:8083")
 S3_PAY_WEBHOOK_TIMEOUT_SECONDS = env.int("S3_PAY_WEBHOOK_TIMEOUT_SECONDS", default=5)
 S3_PAY_WEBHOOK_MAX_RETRIES = env.int("S3_PAY_WEBHOOK_MAX_RETRIES", default=3)
+S3_PAY_AUTO_DISPATCH = env.bool("S3_PAY_AUTO_DISPATCH", default=True)
+
+# S4 -> S3 RS256 / JWKS Callback Authentication (US-07)
+S4_CALLBACK_PRIVATE_KEY_PEM = env("S4_CALLBACK_PRIVATE_KEY_PEM", default="")
+S4_CALLBACK_KEY_ID = env("S4_CALLBACK_KEY_ID", default="s4-rsk-callback-key-1")
+S4_CALLBACK_JWT_TTL_SECONDS = env.int("S4_CALLBACK_JWT_TTL_SECONDS", default=300)
+if not 1 <= S4_CALLBACK_JWT_TTL_SECONDS <= 300:
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured("S4_CALLBACK_JWT_TTL_SECONDS must be between 1 and 300 seconds.")
+if not DEBUG and not S4_CALLBACK_PRIVATE_KEY_PEM:
+    from django.core.exceptions import ImproperlyConfigured
+
+    raise ImproperlyConfigured("Set S4_CALLBACK_PRIVATE_KEY_PEM when DEBUG=False.")
+
 # GEN-11: Structured JSON Logging with correlation_id & service name
 LOGGING = {
     "version": 1,
