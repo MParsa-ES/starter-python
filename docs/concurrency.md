@@ -51,12 +51,18 @@
   - `test_concurrent_duplicate_event_id_counted_once` (۱۰ تحویل هم‌زمان با یک `event_id` پشت `Barrier(10)`؛ دقیقاً ۱ بار `True`، ۹ بار `False` و شمارنده دقیقاً `1`)
   - `test_concurrent_conflicting_entry_id_raises_invalid_ledger_event` (۱۰ رخداد هم‌زمان با `event_id` متفاوت و `entry_id` یکسان؛ دقیقاً ۱ موفق، ۹ بار `InvalidLedgerEvent` و صفر `IntegrityError` خام)
 
-**اجرای قرمز پیش از رفع:** *(در مرحله‌ی ۳ پس از اجرای تست قرمز تکمیل می‌شود)*
+**اجرای قرمز پیش از رفع:**
+- کامیت قرمز: `1a8fa67` (`test(session-10): add red concurrency tests for EntryPosted velocity ingestion`)
+- خروجی اجرای محلی روی PostgreSQL 16 پیش از رفع:
+  `FAILED assessments/test_concurrency.py::test_concurrent_conflicting_entry_id_raises_invalid_ledger_event — django.db.utils.IntegrityError: duplicate key value violates unique constraint "rsk_velocity_ledger_entries_pkey"` (در الگوی Check-then-Act، چندین ترد هم‌زمان از `.exists()` عبور کرده و با `23505` خام شکست خوردند؛ به‌علاوه در نبود ردیف اولیه‌ی `VelocityConsumerState` همه‌ی تردها پشت `get_or_create` صف می‌کشیدند و در Consumer نیز `exclusive=True` مانع اتصال نمونه‌ی دوم می‌شد).
+- لینک اجرای CI قرمز: *(پس از Push روی GitHub جایگزین می‌شود)*
 
-**سازوکار رفع (برنامه‌ریزی‌شده):**
-- جایگزینی Check-then-Act در `process_entry_posted` (`s4_rsk/assessments/ledger_events.py`) با `INSERT ... ON CONFLICT DO NOTHING` روی `rsk_processed_ledger_events` و `rsk_velocity_ledger_entries` (بررسی تعداد ردیف‌های درج‌شده و پرتاب `InvalidLedgerEvent` هنگام تداخل `entry_id`).
-- اتمیک‌سازی `VelocityConsumerState` در `process_entry_posted` و `update_pending_message_count` با `INSERT ... ON CONFLICT DO NOTHING` و `UPDATE` شرطی بدون `get_or_create` پررقابت.
-- حذف `exclusive=True` از `s4_rsk/assessments/management/commands/consume_entryposted.py` تا چند نمونه‌ی Consumer بتوانند به‌صورت موازی از `risk.velocity-counters` بخوانند.
+**سازوکار رفع:**
+- جایگزینی Check-then-Act و `get_or_create` در `process_entry_posted` (`s4_rsk/assessments/ledger_events.py`) با `INSERT ... ON CONFLICT (event_id) DO NOTHING RETURNING` روی `rsk_processed_ledger_events` و `INSERT ... ON CONFLICT (entry_id) DO NOTHING RETURNING` روی `rsk_velocity_ledger_entries` (بررسی تعداد ردیف‌های درج‌شده و پرتاب `InvalidLedgerEvent` هنگام تداخل `entry_id`).
+- اتمیک‌سازی `VelocityConsumerState` در `process_entry_posted` (`INSERT ... ON CONFLICT DO NOTHING` + `UPDATE ... WHERE pending_messages = 0`) و `update_pending_message_count` (`INSERT ... ON CONFLICT (consumer) DO UPDATE`).
+- حذف `exclusive=True` از `s4_rsk/assessments/management/commands/consume_entryposted.py` برای امکان اجرای هم‌زمان چند نمونه Consumer روی صف `risk.velocity-counters`.
+- افزودن قید `CHECK (amount > 0)` (`chk_rsk_velocity_debit_amount_positive`) در `s4_rsk/assessments/models.py` و Migration `s4_rsk/assessments/migrations/0006_velocity_debit_amount_check.py`.
+- ADR: [ADR-004-velocity-counter-concurrency.md](adr/ADR-004-velocity-counter-concurrency.md)
 
 **قید پایگاه‌داده (خط آخر دفاع):**
 - کلید اصلی `event_id` روی `rsk_processed_ledger_events`
@@ -72,7 +78,9 @@
 
 **تماس بیرونی داخل تراکنش:** ندارد (تراکنش فقط روی پایگاه‌داده اجرا می‌شود و `basic_ack` پس از Commit در `consume_entryposted.py` انجام می‌گیرد).
 
-**اجرای سبز پس از رفع:** *(در مرحله‌ی ۳ تکمیل می‌شود)*
+**اجرای سبز پس از رفع:**
+- اجرای محلی روی PostgreSQL 16 با ۲۰ تکرار (`pytest assessments/test_concurrency.py -k 'entry_posted or event_id or entry_id' --count=20`): **۶۰ از ۶۰ سبز (هر ۳ تست × ۲۰ تکرار = `60 passed in 64.46s`)**؛ در همه‌ی تکرارها شمارنده‌ی ۲۰ رخداد متفاوت دقیقاً `20`، تحویل تکراری `event_id` دقیقاً `1` و تعارض `entry_id` دقیقاً `1` موفق + `9` `InvalidLedgerEvent` بدون هیچ `IntegrityError` خام بود.
+- لینک اجرای CI سبز (با ۱۰ تکرار): *(پس از Push روی GitHub جایگزین می‌شود)*
 
 **نتیجه با دو نمونه از سرویس:** *(در مرحله‌ی ۵ پس از اجرای دو نمونه Consumer تکمیل می‌شود)*
 

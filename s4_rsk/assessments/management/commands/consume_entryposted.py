@@ -82,7 +82,8 @@ class Command(BaseCommand):
                         return
 
                     logger.info(
-                        "EntryPosted committed created=%s event_id=%s correlation_id=%s",
+                        "EntryPosted committed instance=%s created=%s event_id=%s correlation_id=%s",
+                        os.environ.get("INSTANCE_NAME", "s4-rsk-velocity-consumer"),
                         created,
                         envelope.get("event_id"),
                         envelope.get("correlation_id"),
@@ -95,7 +96,6 @@ class Command(BaseCommand):
                     queue=QUEUE_NAME,
                     on_message_callback=on_message,
                     auto_ack=False,
-                    exclusive=True,
                 )
                 self.stdout.write(f"Consuming {ROUTING_KEY} from {QUEUE_NAME}")
                 backoff = 1

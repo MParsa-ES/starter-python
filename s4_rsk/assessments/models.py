@@ -322,5 +322,9 @@ class VelocityDebitLine(models.Model):
     class Meta:
         db_table = "rsk_velocity_debit_lines"
         constraints = [
-            models.UniqueConstraint(fields=["entry", "line_number"], name="uq_velocity_entry_line")
+            models.UniqueConstraint(fields=["entry", "line_number"], name="uq_velocity_entry_line"),
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0),
+                name="chk_rsk_velocity_debit_amount_positive",
+            ),
         ]

@@ -3,16 +3,16 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Count, Sum
 from django.utils import timezone
 
 from assessments.models import (
-    ProcessedLedgerEvent,
     VelocityConsumerState,
     VelocityDebitLine,
     VelocityLedgerEntry,
 )
+from common.concurrency import with_db_retry
 
 CONSUMER_NAME = "risk.velocity-counters"
 QUEUE_NAME = "risk.velocity-counters"
@@ -126,63 +126,114 @@ def _validate_event(envelope):
     }
 
 
-@transaction.atomic
+def _ensure_consumer_state_initialized(now) -> None:
+    """Atomically ensure the shared consumer state row exists without hot-row lock contention."""
+    VelocityConsumerState.objects.bulk_create(
+        [
+            VelocityConsumerState(
+                consumer=CONSUMER_NAME,
+                queue_created_at=now,
+                pending_messages=1,
+            )
+        ],
+        ignore_conflicts=True,
+    )
+    VelocityConsumerState.objects.filter(consumer=CONSUMER_NAME, pending_messages=0).update(
+        pending_messages=1
+    )
+
+
+def _claim_event_id(event_id: UUID, now) -> bool:
+    """Atomically claim event_id in the durable inbox via INSERT ... ON CONFLICT DO NOTHING."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO rsk_processed_ledger_events (event_id, processed_at)
+            VALUES (%s, %s)
+            ON CONFLICT (event_id) DO NOTHING
+            RETURNING event_id
+            """,
+            [event_id, now],
+        )
+        return cursor.fetchone() is not None
+
+
+def _insert_velocity_entry(parsed: dict) -> bool:
+    """Atomically insert VelocityLedgerEntry via INSERT ... ON CONFLICT DO NOTHING."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO rsk_velocity_ledger_entries
+                (entry_id, entry_type, occurred_at, reverses_entry_id, counts_toward_velocity)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (entry_id) DO NOTHING
+            RETURNING entry_id
+            """,
+            [
+                parsed["entry_id"],
+                parsed["entry_type"],
+                parsed["occurred_at"],
+                parsed["reverses_entry_id"],
+                parsed["counts_toward_velocity"],
+            ],
+        )
+        return cursor.fetchone() is not None
+
+
 def process_entry_posted(envelope):
     """Store an event and its debit facts once; caller must ACK only after return."""
     parsed = _validate_event(envelope)
-    state, _ = VelocityConsumerState.objects.get_or_create(
-        consumer=CONSUMER_NAME,
-        defaults={"queue_created_at": timezone.now(), "pending_messages": 1},
-    )
-    if state.pending_messages == 0:
-        state.pending_messages = 1
-        state.save(update_fields=["pending_messages"])
 
-    _, created = ProcessedLedgerEvent.objects.get_or_create(event_id=parsed["event_id"])
-    if not created:
-        return False
-    if VelocityLedgerEntry.objects.filter(entry_id=parsed["entry_id"]).exists():
-        raise InvalidLedgerEvent("entry_id was already received with a different event_id")
+    def _ingest() -> bool:
+        with transaction.atomic():
+            now = timezone.now()
+            _ensure_consumer_state_initialized(now)
 
-    VelocityLedgerEntry.objects.create(
-        entry_id=parsed["entry_id"],
-        entry_type=parsed["entry_type"],
-        occurred_at=parsed["occurred_at"],
-        reverses_entry_id=parsed["reverses_entry_id"],
-        counts_toward_velocity=parsed["counts_toward_velocity"],
-    )
-    if parsed["counts_toward_velocity"]:
-        VelocityDebitLine.objects.bulk_create(
-            [
-                VelocityDebitLine(
-                    entry_id=parsed["entry_id"],
-                    line_number=line_number,
-                    account_id=account_id,
-                    amount=amount,
+            if not _claim_event_id(parsed["event_id"], now):
+                return False
+
+            if not _insert_velocity_entry(parsed):
+                raise InvalidLedgerEvent("entry_id was already received with a different event_id")
+
+            if parsed["counts_toward_velocity"]:
+                VelocityDebitLine.objects.bulk_create(
+                    [
+                        VelocityDebitLine(
+                            entry_id=parsed["entry_id"],
+                            line_number=line_number,
+                            account_id=account_id,
+                            amount=amount,
+                        )
+                        for line_number, account_id, amount in parsed["debits"]
+                    ]
                 )
-                for line_number, account_id, amount in parsed["debits"]
-            ]
-        )
-    return True
+            return True
+
+    if transaction.get_connection().in_atomic_block:
+        return _ingest()
+    return with_db_retry(_ingest)
 
 
 def update_pending_message_count(count, dead_letter_count=0, *, broker_connected=True):
-    _, created = VelocityConsumerState.objects.get_or_create(
-        consumer=CONSUMER_NAME,
-        defaults={
-            "queue_created_at": timezone.now(),
-            "pending_messages": max(0, int(count)),
-            "dead_letter_messages": max(0, int(dead_letter_count)),
-            "broker_connected": broker_connected,
-            "last_heartbeat_at": timezone.now() if broker_connected else None,
-        },
-    )
-    if not created:
-        VelocityConsumerState.objects.filter(consumer=CONSUMER_NAME).update(
-            pending_messages=max(0, int(count)),
-            dead_letter_messages=max(0, int(dead_letter_count)),
-            broker_connected=broker_connected,
-            last_heartbeat_at=timezone.now() if broker_connected else None,
+    now = timezone.now()
+    pending = max(0, int(count))
+    dead_letter = max(0, int(dead_letter_count))
+    heartbeat = now if broker_connected else None
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO rsk_velocity_consumer_state
+                (consumer, queue_created_at, pending_messages, dead_letter_messages,
+                 broker_connected, last_heartbeat_at)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (consumer) DO UPDATE
+               SET pending_messages = EXCLUDED.pending_messages,
+                   dead_letter_messages = EXCLUDED.dead_letter_messages,
+                   broker_connected = EXCLUDED.broker_connected,
+                   last_heartbeat_at = EXCLUDED.last_heartbeat_at
+            """,
+            [CONSUMER_NAME, now, pending, dead_letter, broker_connected, heartbeat],
         )
 
 
