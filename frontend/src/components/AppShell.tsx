@@ -11,6 +11,7 @@ type NavItem = {
 };
 
 const NAV_ITEMS: NavItem[] = [
+    { path: "/assessments", label: "Risk Assessments", tag: "US-01", section: "Operations" },
   { path: "/dashboard", label: "Risk Dashboard", tag: "US-03", section: "Operations" },
   { path: "/reviews", label: "Manual Review Queue", tag: "US-04", section: "Operations" },
   { path: "/history", label: "Decision History", tag: "US-06", section: "Operations" },

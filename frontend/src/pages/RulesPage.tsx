@@ -191,7 +191,13 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
             headers: { ...headers, "Idempotency-Key": pendingCreate.current!.key },
             body: createBody,
           });
-      if (result.error || !result.data) return fail(result.error, result.response.status);
+      if (result.error || !result.data) {
+        fail(result.error, result.response.status);
+        if (result.response.status === 409) {
+          await loadRules();
+        }
+        return;
+      }
       pendingCreate.current = null;
       reset();
       setMessage("Rule saved.");
