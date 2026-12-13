@@ -2,10 +2,12 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _isolate_neighbor_urls(monkeypatch):
+def _isolate_neighbor_urls(monkeypatch, settings):
     """Prevent local .env neighbor URLs from triggering live HTTP calls during tests."""
     monkeypatch.delenv("NEIGHBOR_BASE_URL", raising=False)
     monkeypatch.delenv("S2_LDG_BASE_URL", raising=False)
+    monkeypatch.delenv("S3_PAY_BASE_URL", raising=False)
+    settings.S3_PAY_AUTO_DISPATCH = False
 
 
 def pytest_addoption(parser):

@@ -8,6 +8,7 @@ from rest_framework import status
 from assessments.models import DecisionEvent, DecisionType, EventType, RiskAssessment
 from common.exceptions import LabBankAPIException
 from common.middleware import get_correlation_id
+from deliveries.services import schedule_manual_decision_delivery
 
 from .models import ManualReviewItem, ReviewState
 
@@ -55,7 +56,7 @@ def claim_review_item(*, actor, item_id: UUID) -> ManualReviewItem:
 
 @transaction.atomic
 def decide_review_item(*, actor, item_id: UUID, decision: str, reason: str) -> ManualReviewItem:
-    """Record a final APPROVE/REJECT decision on a claimed item and append a MANUAL_DECISION event."""
+    """Record a final APPROVE/REJECT decision on a claimed item, append history, and enqueue S3 delivery."""
     _check_operator(actor)
 
     if decision not in (DecisionType.APPROVE, DecisionType.REJECT):
@@ -97,8 +98,9 @@ def decide_review_item(*, actor, item_id: UUID, decision: str, reason: str) -> M
             type_slug="forbidden",
         )
 
+    decided_at = timezone.now()
     item.state = ReviewState.DECIDED
-    item.decided_at = timezone.now()
+    item.decided_at = decided_at
     item.save(update_fields=["state", "decided_at"])
 
     DecisionEvent.objects.create(
@@ -111,5 +113,12 @@ def decide_review_item(*, actor, item_id: UUID, decision: str, reason: str) -> M
         reason_message=reason,
         rule_snapshot=None,
         correlation_id=get_correlation_id() or "",
+    )
+
+    schedule_manual_decision_delivery(
+        assessment=item.assessment,
+        decision=decision,
+        reason=reason,
+        decided_at=decided_at,
     )
     return item
