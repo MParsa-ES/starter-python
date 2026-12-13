@@ -68,7 +68,7 @@
 - کلید اصلی `event_id` روی `rsk_processed_ledger_events`
 - کلید اصلی `entry_id` روی `rsk_velocity_ledger_entries`
 - قید یکتایی `uq_velocity_entry_line` روی `(entry_id, line_number)` در `rsk_velocity_debit_lines`
-- افزودن قید `CHECK (amount > 0)` (`chk_velocity_debit_amount_positive`) روی `rsk_velocity_debit_lines` با Migration جدید
+- افزودن قید `CHECK (amount > 0)` (`chk_rsk_velocity_debit_amount_positive`) روی `rsk_velocity_debit_lines` با Migration جدید
 
 **رفتار در Conflict:**
 - تداخل `event_id` (تکرار پیام): `ON CONFLICT DO NOTHING` → بازگشت `False` (پردازش idempotent، بدون خطا)
@@ -122,7 +122,7 @@ SELECT transaction_id, COUNT(*) AS decision_count
 **اجرای قرمز پیش از رفع:**
 - کامیت قرمز: `d2e168f` (`test(session-10): add red concurrency test for single decision per transfer`)
 - خروجی اجرای محلی روی PostgreSQL 16 پیش از رفع:
-  `FAILED assessments/test_concurrency.py::test_ten_concurrent_assessments_same_transaction_id_persist_single_decision — AssertionError: Expected exactly one 201 Created, got statuses=[201, 201, 201, 201, 201, 201, 201, 201, 201, 201]` (هر ۱۰ درخواست هم‌زمان ۲۱۰/۲۰۱ گرفتند و ۱۰ ردیف تصمیم جداگانه برای یک `transaction_id` درج شد).
+  `FAILED assessments/test_concurrency.py::test_ten_concurrent_assessments_same_transaction_id_persist_single_decision — AssertionError: Expected exactly one 201 Created, got statuses=[201, 201, 201, 201, 201, 201, 201, 201, 201, 201]` (هر ۱۰ درخواست هم‌زمان `201` گرفتند و ۱۰ ردیف تصمیم جداگانه برای یک `transaction_id` درج شد).
 - لینک اجرای CI قرمز: *(پس از Push روی GitHub جایگزین می‌شود)*
 
 **سازوکار رفع:**

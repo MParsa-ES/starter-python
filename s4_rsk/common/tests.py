@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
-from django.db.utils import OperationalError
+from django.db.utils import IntegrityError, OperationalError
 from django.test import override_settings
 from django.urls import path
 from drf_spectacular.generators import SchemaGenerator
@@ -14,7 +14,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.test import APIClient
 
-from common.exceptions import LabBankAPIException
+from common.concurrency import with_db_retry
+from common.exceptions import LabBankAPIException, rfc9457_exception_handler
 
 
 @api_view(["GET"])
@@ -140,3 +141,52 @@ def test_non_development_requires_real_secret(secret):
         pytest.raises(ImproperlyConfigured),
     ):
         runpy.run_path(str(Path(__file__).resolve().parents[1] / "config/settings.py"))
+
+
+class _FakePgError(Exception):
+    def __init__(self, sqlstate: str):
+        self.sqlstate = sqlstate
+        super().__init__(f"pg error {sqlstate}")
+
+
+@pytest.mark.parametrize("sqlstate", ["23505", "40001", "40P01", "55P03"])
+def test_pg_concurrency_sqlstates_map_to_409_problem_details(sqlstate):
+    exc = IntegrityError("conflict")
+    exc.__cause__ = _FakePgError(sqlstate)
+
+    response = rfc9457_exception_handler(exc, {})
+    assert response is not None
+    assert response.status_code == 409
+    assert response.content_type == "application/problem+json"
+    assert response.data["code"] == "CONFLICT"
+
+
+def test_pg_check_violation_maps_to_400_problem_details():
+    exc = IntegrityError("check violated")
+    exc.__cause__ = _FakePgError("23514")
+
+    response = rfc9457_exception_handler(exc, {})
+    assert response is not None
+    assert response.status_code == 400
+    assert response.content_type == "application/problem+json"
+    assert response.data["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize("sqlstate", ["40001", "40P01"])
+def test_with_db_retry_retries_up_to_three_times_then_raises_409(sqlstate, monkeypatch):
+    monkeypatch.setattr("common.concurrency.time.sleep", lambda _: None)
+    calls = 0
+
+    def always_conflict():
+        nonlocal calls
+        calls += 1
+        err = OperationalError("retryable")
+        err.__cause__ = _FakePgError(sqlstate)
+        raise err
+
+    with pytest.raises(LabBankAPIException) as exc_info:
+        with_db_retry(always_conflict, attempts=3)
+
+    assert calls == 3
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.code == "CONFLICT"

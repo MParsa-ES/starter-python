@@ -3,8 +3,9 @@ import json
 import uuid
 
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db import transaction
+from django.db import connection, transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework import serializers, status
 from rest_framework.generics import ListAPIView
@@ -30,6 +31,32 @@ from common.exceptions import LabBankAPIException
 from common.pagination import LabBankCursorPagination
 from common.permissions import CanReadDecisionHistory, IsPaymentService
 from common.serializers import ProblemSerializer
+
+
+def _claim_assessment_idempotency_key(
+    *,
+    key: uuid.UUID,
+    actor_id: int,
+    fingerprint: str,
+) -> int | None:
+    """
+    Atomically claim an Idempotency-Key inside the current transaction using
+    PostgreSQL INSERT ... ON CONFLICT DO NOTHING so the UNIQUE(key) index arbitrates.
+    Returns the new row id if claimed, or None if the key already exists.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO rsk_assessment_create_requests
+                (key, actor_id, fingerprint, response, created_at)
+            VALUES (%s, %s, %s, NULL, %s)
+            ON CONFLICT (key) DO NOTHING
+            RETURNING id
+            """,
+            [key, actor_id, fingerprint, timezone.now()],
+        )
+        row = cursor.fetchone()
+        return int(row[0]) if row is not None else None
 
 
 class RiskAssessmentCreateAPIView(APIView):
@@ -106,14 +133,23 @@ class RiskAssessmentCreateAPIView(APIView):
 
         def _execute() -> Response:
             with transaction.atomic():
-                record: AssessmentCreateRequest | None = None
+                record_id: int | None = None
                 if idempotency_key is not None:
-                    record, created = AssessmentCreateRequest.objects.get_or_create(
+                    record_id = _claim_assessment_idempotency_key(
                         key=idempotency_key,
-                        defaults={"actor": request.user, "fingerprint": fingerprint},
+                        actor_id=request.user.pk,
+                        fingerprint=fingerprint,
                     )
-                    if not created:
-                        record = AssessmentCreateRequest.objects.select_for_update().get(pk=record.pk)
+                    if record_id is None:
+                        record = AssessmentCreateRequest.objects.filter(key=idempotency_key).first()
+                        if record is None:
+                            raise LabBankAPIException(
+                                code="CONFLICT",
+                                title="Conflict",
+                                detail="A concurrent request with this Idempotency-Key did not complete; please retry.",
+                                status_code=status.HTTP_409_CONFLICT,
+                                type_slug="conflict",
+                            )
                         if record.actor_id != request.user.pk or record.fingerprint != fingerprint:
                             raise LabBankAPIException(
                                 code="IDEMPOTENCY_KEY_REUSED",
@@ -139,9 +175,8 @@ class RiskAssessmentCreateAPIView(APIView):
                 )
 
                 data = dict(RiskAssessmentResponseSerializer(assessment).data)
-                if record is not None:
-                    record.response = data
-                    record.save(update_fields=["response"])
+                if record_id is not None:
+                    AssessmentCreateRequest.objects.filter(pk=record_id).update(response=data)
 
                 return Response(data, status=status.HTTP_201_CREATED)
 

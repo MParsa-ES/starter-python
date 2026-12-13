@@ -19,6 +19,7 @@ from assessments.ledger_events import (
     process_entry_posted,
 )
 from assessments.models import (
+    AssessmentCreateRequest,
     DecisionEvent,
     EventType,
     ProcessedLedgerEvent,
@@ -288,4 +289,64 @@ def test_concurrent_conflicting_entry_id_raises_invalid_ledger_event():
     assert daily_velocity_for_account(
         account_id, since=now - timedelta(minutes=1), until=now + timedelta(minutes=1)
     ) == (1, amount)
+
+
+@pytest.mark.concurrency
+@pytest.mark.django_db(transaction=True)
+def test_ten_concurrent_same_idempotency_key_creates_single_assessment(live_server):
+    """
+    Section 5 (GEN-07 Concurrent Idempotency-Key):
+    10 concurrent POST /api/v1/risk-assessments requests with the SAME Idempotency-Key
+    and the SAME body must produce strictly ONE persisted RiskAssessment. Every response
+    must either replay the first 201 response (identical decision_id) or return 409 CONFLICT.
+    """
+    assert connection.vendor == "postgresql"
+
+    token = _create_payment_service_token()
+    transaction_id = uuid.uuid4()
+    idempotency_key = uuid.uuid4()
+    payload = _assessment_payload(transaction_id)
+    url = f"{live_server.url}/api/v1/risk-assessments"
+    n = 10
+    barrier = threading.Barrier(n)
+
+    def send_one(_: int) -> tuple[int, dict, str]:
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Idempotency-Key": str(idempotency_key),
+            "X-Correlation-ID": f"idem-conc-{uuid.uuid4().hex[:8]}",
+        }
+        barrier.wait(timeout=15)
+        response = httpx.post(url, json=payload, headers=headers, timeout=30.0)
+        return response.status_code, response.json(), response.headers.get("content-type", "")
+
+    with ThreadPoolExecutor(max_workers=n) as pool:
+        results = list(pool.map(send_one, range(n)))
+
+    statuses = [status_code for status_code, _, _ in results]
+    assert all(code in (201, 409) for code in statuses), f"Unexpected HTTP statuses: {statuses}"
+
+    created_bodies = [body for code, body, _ in results if code == 201]
+    assert len(created_bodies) >= 1, f"Expected at least one 201 Created, got statuses={statuses}"
+    decision_ids = {body["decision_id"] for body in created_bodies}
+    assert len(decision_ids) == 1, f"Multiple decision_ids returned for same key: {decision_ids}"
+
+    for status_code, body, content_type in results:
+        if status_code == 409:
+            assert content_type.startswith("application/problem+json"), content_type
+            assert body.get("code") == "CONFLICT", body
+
+    # Verify the invariant directly in PostgreSQL.
+    connection.close()
+    assessments = list(RiskAssessment.objects.filter(transaction_id=transaction_id))
+    assert len(assessments) == 1
+    assert str(assessments[0].decision_id) == next(iter(decision_ids))
+    assert AssessmentCreateRequest.objects.filter(key=idempotency_key).count() == 1
+    assert (
+        DecisionEvent.objects.filter(
+            transaction_id=transaction_id,
+            event_type=EventType.INITIAL_EVALUATION,
+        ).count()
+        == 1
+    )
 
