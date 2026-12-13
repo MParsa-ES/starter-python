@@ -3,14 +3,31 @@
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
 import httpx
 import pytest
 from django.contrib.auth.models import Group, User
 from django.db import connection
+from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
-from assessments.models import DecisionEvent, EventType, RiskAssessment, TransferType
+from assessments.ledger_events import (
+    CONSUMER_NAME,
+    InvalidLedgerEvent,
+    daily_velocity_for_account,
+    process_entry_posted,
+)
+from assessments.models import (
+    DecisionEvent,
+    EventType,
+    ProcessedLedgerEvent,
+    RiskAssessment,
+    TransferType,
+    VelocityConsumerState,
+    VelocityDebitLine,
+    VelocityLedgerEntry,
+)
 
 VALID_SOURCE_ACCOUNT_ID = "0192a7d1-0001-7000-8000-00000000a001"
 VALID_DEST_ACCOUNT_ID = "0192a7d1-0002-7000-8000-00000000a002"
@@ -88,3 +105,187 @@ def test_ten_concurrent_assessments_same_transaction_id_persist_single_decision(
         ).count()
         == 1
     )
+
+
+def _make_entry_posted_event(
+    *,
+    account_id: uuid.UUID,
+    amount: int,
+    occurred_at,
+    event_id: uuid.UUID | None = None,
+    entry_id: uuid.UUID | None = None,
+    entry_number: int = 1,
+) -> dict:
+    resolved_entry_id = entry_id or uuid.uuid4()
+    return {
+        "event_id": str(event_id or uuid.uuid4()),
+        "event_type": "EntryPosted",
+        "event_version": 1,
+        "occurred_at": occurred_at.isoformat(),
+        "producer": "ledger",
+        "correlation_id": f"cs1-conc-{uuid.uuid4().hex[:8]}",
+        "aggregate_id": str(resolved_entry_id),
+        "data": {
+            "entry_id": str(resolved_entry_id),
+            "entry_number": entry_number,
+            "entry_type": "TRANSFER_INTERNAL",
+            "reference_id": str(uuid.uuid4()),
+            "posted_at": occurred_at.isoformat(),
+            "reverses_entry_id": None,
+            "currency": "IRR",
+            "lines": [
+                {"account_id": str(account_id), "direction": "DEBIT", "amount": amount},
+                {"account_id": str(uuid.uuid4()), "direction": "CREDIT", "amount": amount},
+            ],
+        },
+    }
+
+
+def _seed_warm_velocity_consumer_state(now) -> None:
+    VelocityConsumerState.objects.update_or_create(
+        consumer=CONSUMER_NAME,
+        defaults={
+            "queue_created_at": now - timedelta(minutes=15),
+            "pending_messages": 20,
+            "dead_letter_messages": 0,
+            "broker_connected": True,
+            "last_heartbeat_at": now,
+        },
+    )
+
+
+@pytest.mark.concurrency
+@pytest.mark.django_db(transaction=True)
+def test_twenty_concurrent_entry_posted_events_yield_exact_velocity_count():
+    """
+    Critical Section 1 (RSK-FR-04):
+    20 distinct concurrent EntryPosted events for the same account must produce
+    an exact velocity count of 20 and exact cumulative debit amount in PostgreSQL.
+    """
+    assert connection.vendor == "postgresql"
+
+    now = timezone.now().replace(microsecond=0)
+    _seed_warm_velocity_consumer_state(now)
+    account_id = uuid.uuid4()
+    amount = 100_000
+    n = 20
+    events = [
+        _make_entry_posted_event(
+            account_id=account_id,
+            amount=amount,
+            occurred_at=now,
+            entry_number=i + 1,
+        )
+        for i in range(n)
+    ]
+    barrier = threading.Barrier(n)
+
+    def ingest_one(event: dict) -> bool:
+        try:
+            barrier.wait(timeout=15)
+            return process_entry_posted(event)
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=n) as pool:
+        results = list(pool.map(ingest_one, events))
+
+    assert results == [True] * n
+
+    connection.close()
+    since = now - timedelta(minutes=1)
+    until = now + timedelta(minutes=1)
+    assert daily_velocity_for_account(account_id, since=since, until=until) == (n, n * amount)
+    assert ProcessedLedgerEvent.objects.filter(event_id__in=[e["event_id"] for e in events]).count() == n
+    assert VelocityLedgerEntry.objects.filter(entry_id__in=[e["data"]["entry_id"] for e in events]).count() == n
+    assert VelocityDebitLine.objects.filter(account_id=account_id).count() == n
+
+
+@pytest.mark.concurrency
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_duplicate_event_id_counted_once():
+    """
+    Critical Section 1 (RSK-FR-04):
+    10 concurrent redeliveries of the same EntryPosted event_id must be deduplicated
+    atomically in PostgreSQL and increment the account velocity counter strictly once.
+    """
+    assert connection.vendor == "postgresql"
+
+    now = timezone.now().replace(microsecond=0)
+    _seed_warm_velocity_consumer_state(now)
+    account_id = uuid.uuid4()
+    amount = 150_000
+    event = _make_entry_posted_event(account_id=account_id, amount=amount, occurred_at=now)
+    n = 10
+    barrier = threading.Barrier(n)
+
+    def ingest_one(_: int) -> bool:
+        try:
+            barrier.wait(timeout=15)
+            return process_entry_posted(event)
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=n) as pool:
+        results = list(pool.map(ingest_one, range(n)))
+
+    assert results.count(True) == 1
+    assert results.count(False) == n - 1
+
+    connection.close()
+    assert daily_velocity_for_account(
+        account_id, since=now - timedelta(minutes=1), until=now + timedelta(minutes=1)
+    ) == (1, amount)
+
+
+@pytest.mark.concurrency
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_conflicting_entry_id_raises_invalid_ledger_event():
+    """
+    Critical Section 1 (RSK-FR-04):
+    10 concurrent EntryPosted events with DISTINCT event_ids but the SAME entry_id
+    must accept strictly 1 and reject the other 9 with InvalidLedgerEvent (for DLQ),
+    never leaking raw PostgreSQL IntegrityError (23505) from a Check-then-Act race.
+    """
+    assert connection.vendor == "postgresql"
+
+    now = timezone.now().replace(microsecond=0)
+    _seed_warm_velocity_consumer_state(now)
+    account_id = uuid.uuid4()
+    shared_entry_id = uuid.uuid4()
+    amount = 100_000
+    n = 10
+    events = [
+        _make_entry_posted_event(
+            account_id=account_id,
+            amount=amount,
+            occurred_at=now,
+            entry_id=shared_entry_id,
+            entry_number=1,
+        )
+        for _ in range(n)
+    ]
+    barrier = threading.Barrier(n)
+
+    def ingest_one(event: dict) -> str:
+        try:
+            barrier.wait(timeout=15)
+            created = process_entry_posted(event)
+            return "created" if created else "duplicate"
+        except InvalidLedgerEvent:
+            return "invalid"
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=n) as pool:
+        outcomes = list(pool.map(ingest_one, events))
+
+    assert outcomes.count("created") == 1, outcomes
+    assert outcomes.count("invalid") == n - 1, outcomes
+
+    connection.close()
+    assert VelocityLedgerEntry.objects.filter(entry_id=shared_entry_id).count() == 1
+    assert daily_velocity_for_account(
+        account_id, since=now - timedelta(minutes=1), until=now + timedelta(minutes=1)
+    ) == (1, amount)
+
