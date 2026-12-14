@@ -33,4 +33,18 @@ describe("decision explanations", () => {
     fireEvent.click(screen.getByText("Load reasons"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Not found");
   });
+
+  it("prevents duplicate submissions while reasons are loading", async () => {
+    let finish!: (value: never) => void;
+    vi.mocked(api.GET).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    render(<ExplanationsPage />);
+    fireEvent.change(screen.getByLabelText("Access token"), { target: { value: "token" } });
+    fireEvent.change(screen.getByLabelText("Decision ID"), { target: { value: "decision-id" } });
+    fireEvent.click(screen.getByText("Load reasons"));
+    expect(screen.getByRole("button", { name: "Loading reasons…" })).toBeDisabled();
+    expect(api.GET).toHaveBeenCalledTimes(1);
+    finish({ data: { items: [], next_cursor: null }, response: new Response() } as never);
+    expect(await screen.findByText("No reasons have been recorded.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load reasons" })).toBeEnabled();
+  });
 });

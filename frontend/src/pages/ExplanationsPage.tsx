@@ -20,10 +20,13 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [problem, setProblem] = useState<ProblemDetailsBody | null>(null);
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const activeToken = session?.accessToken ?? manualToken;
 
   async function load(id: string, next?: string) {
+    if (loading) return;
+    setLoading(true);
     setProblem(null);
     setMessage("");
     try {
@@ -54,6 +57,8 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
       setCursor(res.data.next_cursor);
     } catch {
       setMessage("Could not connect to the server.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -105,8 +110,8 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
           Decision ID
           <input dir="ltr" required value={decisionId} onChange={(event) => setDecisionId(event.target.value)} />
         </label>
-        <button type="submit" disabled={!activeToken}>
-          Load reasons
+        <button type="submit" disabled={!activeToken || loading}>
+          {loading ? "Loading reasons…" : "Load reasons"}
         </button>
       </form>
 
@@ -126,7 +131,7 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
         </section>
       ))}
       {cursor && (
-        <button type="button" className="btn-secondary" onClick={() => void load(loadedId, cursor)}>
+        <button type="button" className="btn-secondary" disabled={loading} onClick={() => void load(loadedId, cursor)}>
           More reasons
         </button>
       )}
