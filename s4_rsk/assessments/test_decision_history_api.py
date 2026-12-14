@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +16,8 @@ from assessments.models import (
     RiskAssessment,
     TransferType,
 )
+from deliveries.models import Delivery, DeliveryStatus
+from reviews.services import claim_review_item, decide_review_item, enqueue_review_item
 
 EVENTS_URL = "/api/v1/decision-events"
 SOURCE_ACCOUNT_ID = "0192a7d1-0001-7000-8000-00000000a001"
@@ -81,6 +83,41 @@ def _create_event(
 @pytest.fixture
 def manager_client(django_user_model) -> APIClient:
     return _auth_client(_user_with_group(django_user_model, "history-manager", "manager"))
+
+
+@pytest.mark.parametrize("decision", [DecisionType.APPROVE, DecisionType.REJECT])
+def test_delivery_retry_preserves_manual_decision_history(manager_client, django_user_model, settings, decision):
+    settings.S3_PAY_AUTO_DISPATCH = False
+    operator = _user_with_group(django_user_model, "history-operator", "operator")
+    assessment = _create_assessment()
+    initial = _create_event(assessment=assessment, created_at=datetime.now(UTC) - timedelta(minutes=1))
+    item = enqueue_review_item(assessment=assessment)
+    claim_review_item(actor=operator, item_id=item.item_id)
+    decide_review_item(actor=operator, item_id=item.item_id, decision=decision, reason="Reviewed transfer")
+
+    url = f"/api/v1/transactions/{assessment.transaction_id}/decisions"
+    before = manager_client.get(url)
+    assert before.status_code == 200
+    first, manual = before.json()["items"]
+    assert first["event_id"] == str(initial.event_id)
+    assert first["decision"] == DecisionType.REVIEW
+    assert manual["event_type"] == EventType.MANUAL_DECISION
+    assert manual["actor"] == operator.username
+
+    delivery = Delivery.objects.get(assessment=assessment)
+    assert delivery.payload["decision_id"] == manual["decision_id"] == first["decision_id"]
+    assert delivery.payload["decision"] == manual["decision"] == decision
+    delivery.status = DeliveryStatus.FAILED
+    delivery.attempts = 1
+    delivery.last_error = "S3-PAY returned HTTP 503"
+    delivery.save(update_fields=["status", "attempts", "last_error"])
+
+    retry = manager_client.post(f"/api/v1/deliveries/{delivery.delivery_id}/retry")
+    assert retry.status_code == 202
+    assert retry.data["status"] == DeliveryStatus.PENDING
+    after = manager_client.get(url)
+    assert after.status_code == 200
+    assert after.json()["items"] == [first, manual]
 
 
 def test_transaction_history_returns_append_only_events_oldest_first(manager_client):
