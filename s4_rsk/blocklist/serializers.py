@@ -40,7 +40,7 @@ class BlockedIdentifierInputSerializer(StrictSerializer):
     def validate_value(self, value: str) -> str:
         if not isinstance(self.initial_data.get("value"), str):
             raise serializers.ValidationError("IBAN must be a string.")
-        return validate_iranian_iban(value)
+        return value
 
     def validate_reason(self, value: str) -> str:
         if not isinstance(self.initial_data.get("reason"), str):

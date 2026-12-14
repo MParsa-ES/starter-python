@@ -106,13 +106,11 @@ class BlockedIdentifierListCreateView(ListAPIView):
             except (ValueError, AttributeError) as exc:
                 raise serializers.ValidationError({"Idempotency-Key": "Must be a UUID."}) from exc
 
-        fingerprint = hashlib.sha256(
-            json.dumps(request.data, sort_keys=True, separators=(",", ":"), cls=DjangoJSONEncoder).encode("utf-8")
-        ).hexdigest()
-
         with transaction.atomic():
             record: BlockedIdentifierCreateRequest | None = None
             if idempotency_key is not None:
+                canonical_body = json.dumps(request.data, sort_keys=True, separators=(",", ":"), cls=DjangoJSONEncoder)
+                fingerprint = hashlib.sha256(canonical_body.encode("utf-8")).hexdigest()
                 record, created = BlockedIdentifierCreateRequest.objects.get_or_create(
                     key=idempotency_key,
                     defaults={"actor": request.user, "fingerprint": fingerprint},
