@@ -98,6 +98,10 @@ class RiskAssessment(models.Model):
         db_table = "risk_assessments"
         ordering = ["-created_at", "-decision_id"]
         constraints = [
+            models.UniqueConstraint(
+                fields=["transaction_id"],
+                name="uq_rsk_assessment_transaction_id",
+            ),
             models.CheckConstraint(
                 condition=models.Q(amount__gt=0),
                 name="chk_rsk_assessment_amount_positive",
@@ -318,5 +322,9 @@ class VelocityDebitLine(models.Model):
     class Meta:
         db_table = "rsk_velocity_debit_lines"
         constraints = [
-            models.UniqueConstraint(fields=["entry", "line_number"], name="uq_velocity_entry_line")
+            models.UniqueConstraint(fields=["entry", "line_number"], name="uq_velocity_entry_line"),
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0),
+                name="chk_rsk_velocity_debit_amount_positive",
+            ),
         ]

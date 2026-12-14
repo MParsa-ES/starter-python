@@ -39,11 +39,39 @@ services:
       POSTGRES_HOST: s4-rsk-db
       POSTGRES_PORT: 5432
       PORT: 8084
+      INSTANCE_NAME: s4-rsk-1
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/%2F}
     ports:
       - "8084:8084"
     depends_on:
       s4-rsk-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  s4-rsk-2:
+    build: .
+    container_name: s4-rsk-2
+    restart: unless-stopped
+    env_file:
+      - s4_rsk/.env
+    volumes:
+      - .:/app
+    environment:
+      POSTGRES_HOST: s4-rsk-db
+      POSTGRES_PORT: 5432
+      PORT: 8084
+      INSTANCE_NAME: s4-rsk-2
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/%2F}
+    ports:
+      - "9084:8084"
+    depends_on:
+      s4-rsk-db:
+        condition: service_healthy
+      s4-rsk:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8084/health"]
@@ -62,7 +90,32 @@ services:
     environment:
       POSTGRES_HOST: s4-rsk-db
       POSTGRES_PORT: 5432
+      INSTANCE_NAME: s4-rsk-velocity-consumer-1
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/%2F}
+    entrypoint: []
+    command: ["python", "s4_rsk/manage.py", "consume_entryposted"]
+    depends_on:
+      s4-rsk-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      s4-rsk:
+        condition: service_healthy
+
+  s4-rsk-velocity-consumer-2:
+    build: .
+    container_name: s4-rsk-velocity-consumer-2
+    restart: unless-stopped
+    env_file:
+      - s4_rsk/.env
+    volumes:
+      - .:/app
+    environment:
+      POSTGRES_HOST: s4-rsk-db
+      POSTGRES_PORT: 5432
+      INSTANCE_NAME: s4-rsk-velocity-consumer-2
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/%2F}
+    entrypoint: []
     command: ["python", "s4_rsk/manage.py", "consume_entryposted"]
     depends_on:
       s4-rsk-db:
@@ -101,5 +154,6 @@ services:
     depends_on:
       s4-rsk:
         condition: service_healthy
+
 volumes:
   s4_rsk_pgdata:

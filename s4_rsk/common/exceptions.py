@@ -40,6 +40,47 @@ def rfc9457_exception_handler(exc, context):
     correlation_id = get_correlation_id()
 
     if isinstance(exc, DatabaseError):
+        from .concurrency import (
+            SQLSTATE_CHECK_VIOLATION,
+            SQLSTATE_DEADLOCK_DETECTED,
+            SQLSTATE_LOCK_NOT_AVAILABLE,
+            SQLSTATE_SERIALIZATION_FAILURE,
+            SQLSTATE_UNIQUE_VIOLATION,
+            pg_sqlstate,
+        )
+
+        state = pg_sqlstate(exc)
+        if state in (
+            SQLSTATE_UNIQUE_VIOLATION,
+            SQLSTATE_SERIALIZATION_FAILURE,
+            SQLSTATE_DEADLOCK_DETECTED,
+            SQLSTATE_LOCK_NOT_AVAILABLE,
+        ):
+            return Response(
+                {
+                    "type": "https://errors.labbank.example/conflict",
+                    "title": "Conflict",
+                    "status": status.HTTP_409_CONFLICT,
+                    "code": "CONFLICT",
+                    "detail": "The request conflicted with a concurrent update or an existing record.",
+                    "correlation_id": correlation_id,
+                },
+                status=status.HTTP_409_CONFLICT,
+                content_type="application/problem+json",
+            )
+        if state == SQLSTATE_CHECK_VIOLATION:
+            return Response(
+                {
+                    "type": "https://errors.labbank.example/validation-error",
+                    "title": "Invalid or incomplete input",
+                    "status": status.HTTP_400_BAD_REQUEST,
+                    "code": "VALIDATION_ERROR",
+                    "detail": "The request violates a database integrity invariant.",
+                    "correlation_id": correlation_id,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+                content_type="application/problem+json",
+            )
         return Response(
             {
                 "type": "https://errors.labbank.example/service-unavailable",

@@ -10,6 +10,7 @@ import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ManualReviewPage } from "./pages/ManualReviewPage";
 import { RulesPage } from "./pages/RulesPage";
+import {AssessmentsPage} from "./pages/AssessmentsPage.tsx";
 
 function normalizePath(pathname: string): string {
   return pathname.replace(/\/+$/, "") || "/";
@@ -48,6 +49,7 @@ function ConsoleRoutes() {
     if (path === "/history") return <HistoryPage onNavigate={navigate} />;
     if (path === "/rules") return <RulesPage onNavigate={navigate} />;
     if (path === "/explanations") return <ExplanationsPage onNavigate={navigate} />;
+    if (path === "/assessments") return <AssessmentsPage onNavigate={navigate} />;
 
     return (
       <main className="card" dir="ltr">
