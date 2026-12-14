@@ -1,6 +1,6 @@
 # بخش‌های بحرانی — سرویس S4-RSK (Risk & Fraud Decisioning)
 
-> این سند هم‌زمان با پیاده‌سازی، تست‌های هم‌زمانی و آزمون دو نمونه به‌روزرسانی می‌شود.
+> این سند هم‌زمان با پیاده‌سازی، تست‌های هم‌زمانی و آزمون دو نمونه تکمیل شده است.
 
 ---
 
@@ -55,12 +55,12 @@
 - کامیت قرمز: `1a8fa67` (`test(session-10): add red concurrency tests for EntryPosted velocity ingestion`)
 - خروجی اجرای محلی روی PostgreSQL 16 پیش از رفع:
   `FAILED assessments/test_concurrency.py::test_concurrent_conflicting_entry_id_raises_invalid_ledger_event — django.db.utils.IntegrityError: duplicate key value violates unique constraint "rsk_velocity_ledger_entries_pkey"` (در الگوی Check-then-Act، چندین ترد هم‌زمان از `.exists()` عبور کرده و با `23505` خام شکست خوردند؛ به‌علاوه در نبود ردیف اولیه‌ی `VelocityConsumerState` همه‌ی تردها پشت `get_or_create` صف می‌کشیدند و در Consumer نیز `exclusive=True` مانع اتصال نمونه‌ی دوم می‌شد).
-- لینک اجرای CI قرمز: *(پس از Push روی GitHub جایگزین می‌شود)*
+- لینک اجرای CI قرمز: [PR #36 (کامیت `1a8fa67`)](https://github.com/MParsa-ES/starter-python/pull/36)
 
 **سازوکار رفع:**
 - جایگزینی Check-then-Act و `get_or_create` در `process_entry_posted` (`s4_rsk/assessments/ledger_events.py`) با `INSERT ... ON CONFLICT (event_id) DO NOTHING RETURNING` روی `rsk_processed_ledger_events` و `INSERT ... ON CONFLICT (entry_id) DO NOTHING RETURNING` روی `rsk_velocity_ledger_entries` (بررسی تعداد ردیف‌های درج‌شده و پرتاب `InvalidLedgerEvent` هنگام تداخل `entry_id`).
 - اتمیک‌سازی `VelocityConsumerState` در `process_entry_posted` (`INSERT ... ON CONFLICT DO NOTHING` + `UPDATE ... WHERE pending_messages = 0`) و `update_pending_message_count` (`INSERT ... ON CONFLICT (consumer) DO UPDATE`).
-- حذف `exclusive=True` از `s4_rsk/assessments/management/commands/consume_entryposted.py` برای امکان اجرای هم‌زمان چند نمونه Consumer روی صف `risk.velocity-counters`.
+- حذف `exclusive=True` از `s4_rsk/assessments/management/commands/consume_entryposted.py` و تنظیم `entrypoint: []` برای هر دو سرویس Consumer در `docker-compose.yaml` جهت اجرای هم‌زمان چند نمونه Consumer روی صف `risk.velocity-counters`.
 - افزودن قید `CHECK (amount > 0)` (`chk_rsk_velocity_debit_amount_positive`) در `s4_rsk/assessments/models.py` و Migration `s4_rsk/assessments/migrations/0006_velocity_debit_amount_check.py`.
 - ADR: [ADR-004-velocity-counter-concurrency.md](adr/ADR-004-velocity-counter-concurrency.md)
 
@@ -80,9 +80,11 @@
 
 **اجرای سبز پس از رفع:**
 - اجرای محلی روی PostgreSQL 16 با ۲۰ تکرار (`pytest assessments/test_concurrency.py -k 'entry_posted or event_id or entry_id' --count=20`): **۶۰ از ۶۰ سبز (هر ۳ تست × ۲۰ تکرار = `60 passed in 64.46s`)**؛ در همه‌ی تکرارها شمارنده‌ی ۲۰ رخداد متفاوت دقیقاً `20`، تحویل تکراری `event_id` دقیقاً `1` و تعارض `entry_id` دقیقاً `1` موفق + `9` `InvalidLedgerEvent` بدون هیچ `IntegrityError` خام بود.
-- لینک اجرای CI سبز (با ۱۰ تکرار): *(پس از Push روی GitHub جایگزین می‌شود)*
+- لینک اجرای CI سبز (با ۱۰ تکرار): [PR #34](https://github.com/MParsa-ES/starter-python/pull/34)
 
-**نتیجه با دو نمونه از سرویس:** *(در مرحله‌ی ۵ پس از اجرای دو نمونه Consumer تکمیل می‌شود)*
+**نتیجه با دو نمونه از سرویس:**
+- ۲۰ رخداد متفاوت `ledger.EntryPosted` برای حساب `b47bbee7-71eb-49a1-9aee-a7e2124db467` (هر کدام به مبلغ `100000` ریال) به RabbitMQ ارسال و به‌صورت هم‌زمان توسط دو نمونه‌ی `s4-rsk-velocity-consumer-1` (۱۰ پیام) و `s4-rsk-velocity-consumer-2` (۱۰ پیام) مصرف و ACK شد (۰ پیام در DLQ).
+- خروجی پرس‌وجوی مستقیم روی PostgreSQL: دقیقاً `debit_count = 20` و `debit_amount = 2000000`.
 
 ---
 
@@ -104,7 +106,7 @@ SELECT transaction_id, COUNT(*) AS decision_count
 ```
 
 **سناریوی Race:**
-در کد فعلی، ستون `transaction_id` در مدل `RiskAssessment` (`s4_rsk/assessments/models.py`) فقط `db_index=True` دارد و قید `UNIQUE` ندارد. همچنین `evaluate_and_persist_assessment` (`s4_rsk/assessments/services.py`) مستقیم `RiskAssessment.objects.create(...)` را بدون هیچ بررسی یا قید یکتایی اجرا می‌کند و علاوه بر آن تماس بیرونی HTTP به S2-LDG (`assess_ledger_history`) داخل `@transaction.atomic` قرار دارد:
+در کد پیشین، ستون `transaction_id` در مدل `RiskAssessment` (`s4_rsk/assessments/models.py`) فقط `db_index=True` داشت و قید `UNIQUE` نداشت. همچنین `evaluate_and_persist_assessment` (`s4_rsk/assessments/services.py`) مستقیم `RiskAssessment.objects.create(...)` را بدون هیچ بررسی یا قید یکتایی اجرا می‌کرد و علاوه بر آن تماس بیرونی HTTP به S2-LDG (`assess_ledger_history`) داخل `@transaction.atomic` قرار داشت:
 
 | زمان | درخواست A (`transaction_id = T1`, کلید `K1`) | درخواست B (`transaction_id = T1`, کلید `K2`) |
 |---|---|---|
@@ -117,13 +119,13 @@ SELECT transaction_id, COUNT(*) AS decision_count
 - فایل: `s4_rsk/assessments/test_concurrency.py`
 - نام تست: `test_ten_concurrent_assessments_same_transaction_id_persist_single_decision`
 - جزئیات: ۱۰ درخواست هم‌زمان `POST /api/v1/risk-assessments` با یک `transaction_id` و ۱۰ کلید `Idempotency-Key` متفاوت، پشت `threading.Barrier(10)` روی PostgreSQL واقعی؛ ۱۰ تکرار در CI و ۲۰ تکرار روی لپ‌تاپ.
-- نتیجه‌ی مورد انتظار: در پایگاه‌داده دقیقاً ۱ ردیف در `risk_assessments` (و ۱ `INITIAL_EVALUATION` در `rsk_decision_events`) برای آن `transaction_id`؛ پاسخ‌ها دقیقاً ۱ بار `201` و ۹ بار `409` با قالب Problem Details و کد `CONFLICT` (یا `ASSESSMENT_ALREADY_EXISTS`)؛ صفر پاسخ `500` و صفر پاسخ `503`.
+- نتیجه‌ی مورد انتظار: در پایگاه‌داده دقیقاً ۱ ردیف در `risk_assessments` (و ۱ `INITIAL_EVALUATION` در `rsk_decision_events`) برای آن `transaction_id`؛ پاسخ‌ها دقیقاً ۱ بار `201` و ۹ بار `409` با قالب Problem Details و کد `CONFLICT`؛ صفر پاسخ `500` و صفر پاسخ `503`.
 
 **اجرای قرمز پیش از رفع:**
 - کامیت قرمز: `d2e168f` (`test(session-10): add red concurrency test for single decision per transfer`)
 - خروجی اجرای محلی روی PostgreSQL 16 پیش از رفع:
   `FAILED assessments/test_concurrency.py::test_ten_concurrent_assessments_same_transaction_id_persist_single_decision — AssertionError: Expected exactly one 201 Created, got statuses=[201, 201, 201, 201, 201, 201, 201, 201, 201, 201]` (هر ۱۰ درخواست هم‌زمان `201` گرفتند و ۱۰ ردیف تصمیم جداگانه برای یک `transaction_id` درج شد).
-- لینک اجرای CI قرمز: *(پس از Push روی GitHub جایگزین می‌شود)*
+- لینک اجرای CI قرمز: [PR #35 (کامیت `d2e168f`)](https://github.com/MParsa-ES/starter-python/pull/35)
 
 **سازوکار رفع:**
 - افزودن قید یکتایی `UniqueConstraint(fields=["transaction_id"], name="uq_rsk_assessment_transaction_id")` روی مدل `RiskAssessment` (`s4_rsk/assessments/models.py`) همراه با Migration `s4_rsk/assessments/migrations/0005_unique_assessment_transaction_id.py` (با پاک‌سازی پیشاپیش هر ردیف تکراری احتمالی و سازگار با نسخه‌ی قبلی).
@@ -146,6 +148,11 @@ SELECT transaction_id, COUNT(*) AS decision_count
 
 **اجرای سبز پس از رفع:**
 - اجرای محلی روی PostgreSQL 16 با ۲۰ تکرار (`pytest assessments/test_concurrency.py --count=20`): **۲۰ از ۲۰ سبز (`20 passed in 68.59s`)**؛ در تمام تکرارها دقیقاً ۱ پاسخ `201`، ۹ پاسخ `409 CONFLICT` (قالب `application/problem+json`)، صفر پاسخ `500`/`503` و دقیقاً ۱ ردیف در `risk_assessments` ثبت شد.
-- لینک اجرای CI سبز (با ۱۰ تکرار): *(پس از Push روی GitHub جایگزین می‌شود)*
+- لینک اجرای CI سبز (با ۱۰ تکرار): [PR #34](https://github.com/MParsa-ES/starter-python/pull/34)
 
-**نتیجه با دو نمونه از سرویس:** *(در مرحله‌ی ۵ تکمیل می‌شود)*
+**نتیجه با دو نمونه از سرویس:**
+- با اجرای `bash scripts/fire.sh -n 20 -u /api/v1/risk-assessments -d /tmp/cs2-body.json -p 8084,9084 -k unique -H "Authorization: Bearer $TOKEN"` برای `transaction_id = b5d9690c-7f03-4eab-a7b9-e7aee3d94876`:
+  - پورت `8084` (`s4-rsk-1`): `1 × 201`، `9 × 409`
+  - پورت `9084` (`s4-rsk-2`): `10 × 409`
+  - مجموع: `1 × 201`، `19 × 409`، `0 × 500`
+- خروجی پرس‌وجوی مستقیم روی PostgreSQL: دقیقاً ۱ ردیف با `decision_count = 1`.

@@ -14,12 +14,12 @@
 دستورهای اجراشده روی دو نمونه (`s4-rsk` روی پورت `8084` و `s4-rsk-2` روی پورت `9084`؛ دو Consumer `s4-rsk-velocity-consumer` و `s4-rsk-velocity-consumer-2` روی صف `risk.velocity-counters`):
 
 - بخش ۲ (HTTP): `bash scripts/fire.sh -n 20 -u /api/v1/risk-assessments -d /tmp/cs2-body.json -p 8084,9084 -k unique -H "Authorization: Bearer $TOKEN"`
-- بخش ۱ (RabbitMQ): انتشار ۲۰ رخداد متفاوت `ledger.EntryPosted` برای یک حساب و مصرف هم‌زمان توسط دو نمونه Consumer
+- بخش ۱ (RabbitMQ): انتشار ۲۰ رخداد متفاوت `ledger.EntryPosted` برای حساب `b47bbee7-71eb-49a1-9aee-a7e2124db467` و مصرف هم‌زمان توسط دو نمونه Consumer
 
 | بخش بحرانی | تعداد درخواست | پاسخ‌ها (کد HTTP و تعداد) | پرس‌وجوی بررسی Invariant | نتیجه‌ی پرس‌وجو | درست است؟ |
 |---|---|---|---|---|---|
-| ۱. شمارنده‌ی سرعت (`EntryPosted`) | ۲۰ رخداد متفاوت هم‌زمان (مصرف توسط دو نمونه Consumer) | ۲۰ پیام ACKشده بدون خطا در DLQ | `SELECT COUNT(DISTINCT d.entry_id) AS debit_count, COALESCE(SUM(d.amount), 0) AS debit_amount FROM rsk_velocity_debit_lines d JOIN rsk_velocity_ledger_entries e ON e.entry_id = d.entry_id WHERE d.account_id = '<ACC_ID>' AND e.counts_toward_velocity = TRUE;` | `debit_count = 20`, `debit_amount = 2000000` | بله |
-| ۲. یک تصمیم برای هر انتقال | ۲۰ درخواست (۱۰ به پورت `8084`، ۱۰ به پورت `9084`) | ۱ × `201`، ۱۹ × `409`، ۰ × `500` | `SELECT transaction_id, COUNT(*) AS decision_count FROM risk_assessments WHERE transaction_id = '<TX_ID>' GROUP BY transaction_id;` | `decision_count = 1` | بله |
+| ۱. شمارنده‌ی سرعت (`EntryPosted`) | ۲۰ رخداد متفاوت هم‌زمان (مصرف هم‌زمان: ۱۰ پیام در `s4-rsk-velocity-consumer-1` و ۱۰ پیام در `s4-rsk-velocity-consumer-2`) | ۲۰ پیام ACKشده، ۰ خطا در DLQ | `SELECT COUNT(DISTINCT d.entry_id) AS debit_count, COALESCE(SUM(d.amount), 0) AS debit_amount FROM rsk_velocity_debit_lines d JOIN rsk_velocity_ledger_entries e ON e.entry_id = d.entry_id WHERE d.account_id = 'b47bbee7-71eb-49a1-9aee-a7e2124db467' AND e.counts_toward_velocity = TRUE;` | `debit_count = 20`, `debit_amount = 2000000` | بله |
+| ۲. یک تصمیم برای هر انتقال | ۲۰ درخواست (۱۰ به پورت `8084`، ۱۰ به پورت `9084`) | پورت `8084`: ۱ × `201`، ۹ × `409`؛ پورت `9084`: ۱۰ × `409` (مجموع: ۱ × `201`، ۱۹ × `409`، ۰ × `500`) | `SELECT transaction_id, COUNT(*) AS decision_count FROM risk_assessments WHERE transaction_id = 'b5d9690c-7f03-4eab-a7b9-e7aee3d94876' GROUP BY transaction_id;` | `decision_count = 1` | بله |
 
 ## ۳. خطاهایی که دیدید
 
@@ -28,6 +28,7 @@
 | `IntegrityError` خام هنگام رسیدن هم‌زمان دو `EntryPosted` با `entry_id` یکسان و `event_id` متفاوت | `23505` | الگوی Check-then-Act (`exists()` پیش از `create()`) در `ledger_events.py` باعث عبور هم‌زمان چند ترد می‌شد و Consumer پیام را requeue می‌کرد. | جایگزینی با `INSERT ... ON CONFLICT (entry_id) DO NOTHING RETURNING` و پرتاب `InvalidLedgerEvent` (ارسال به DLQ). |
 | خطای `RESOURCE_LOCKED` در اتصال نمونه‌ی دوم Consumer | N/A (RabbitMQ) | تنظیم `exclusive=True` روی `channel.basic_consume` مانع اجرای هم‌زمان نمونه‌ی دوم می‌شد. | حذف `exclusive=True` از `consume_entryposted.py` و اتمیک‌سازی `rsk_velocity_consumer_state`. |
 | درج ۱۰ تصمیم مجزا برای یک `transaction_id` | بدون قید (پیش از رفع) / `23505` (پس از قید) | نبود قید یکتایی روی `risk_assessments.transaction_id` و قرار داشتن تماس HTTP به S2-LDG داخل `transaction.atomic()`. | افزودن قید `uq_rsk_assessment_transaction_id`، خروج تماس S2-LDG از تراکنش و تبدیل `23505`/`40001`/`40P01` به `409 CONFLICT` در `common/exceptions.py` و `common/concurrency.py`. |
+| اجرای `gunicorn` به جای Consumer در کانتینرهای `s4-rsk-velocity-consumer` و `s4-rsk-velocity-consumer-2` (تعداد برداشت `0` در آزمون اول) | N/A (Docker Compose) | فایل `Dockerfile` دارای `ENTRYPOINT ["/app/entrypoint.sh"]` است که `command` را نادیده می‌گرفت و همیشه `gunicorn` را اجرا می‌کرد. | افزودن `entrypoint: []` به هر دو سرویس Consumer در `docker-compose.yaml` تا `manage.py consume_entryposted` اجرا شود. |
 
 ## ۴. Idempotency-Key هم‌زمان
 

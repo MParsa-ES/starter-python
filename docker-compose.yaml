@@ -92,6 +92,7 @@ services:
       POSTGRES_PORT: 5432
       INSTANCE_NAME: s4-rsk-velocity-consumer-1
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/%2F}
+    entrypoint: []
     command: ["python", "s4_rsk/manage.py", "consume_entryposted"]
     depends_on:
       s4-rsk-db:
@@ -114,6 +115,7 @@ services:
       POSTGRES_PORT: 5432
       INSTANCE_NAME: s4-rsk-velocity-consumer-2
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/%2F}
+    entrypoint: []
     command: ["python", "s4_rsk/manage.py", "consume_entryposted"]
     depends_on:
       s4-rsk-db:
