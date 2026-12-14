@@ -8,6 +8,14 @@ The tests in `assessments/test_explanation_serialization.py` cover the existing 
 
 ## Proposed RSK-37 implementation
 
+`GET /api/v1/risk-assessments/{decision_id}/explanation` exposes the recorded
+initial decision, transaction ID and evaluation time to the same roles. The
+explanations page links to that transaction's timeline. The timeline can compare
+two events from the same transaction, showing their recorded decision, actor,
+reason and rule revision when available. Rule parameters remain private; a
+manual event without a recorded revision displays that fact explicitly. The
+comparison never fetches the current rule.
+
 `GET /api/v1/risk-assessments/{decision_id}/reasons` returns recorded reasons in creation order with `limit` and `cursor` for active `manager`, `operator`, and `analyst` roles. Each reason includes `code`, `message`, `rule_id`, and `rule_revision`. This endpoint does not expose rule parameters or snapshots. It does display the recorded message, whose content policy requires confirmation during the team's security review. An unknown ID returns 404; unauthorized access returns 401 or 403. The `/explanations` page uses this API. The roles and omission of snapshots follow the current history pattern and are implementation choices that require team review. Use the US-06 API for manual decision history; this endpoint shows initial assessment reasons.
 
 | ID | Proposed scenario | Input / conditions | Proposed result; requires agreement | Proposed level |

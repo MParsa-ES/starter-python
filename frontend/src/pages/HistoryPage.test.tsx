@@ -20,6 +20,7 @@ const initialEvent = {
   actor: "SYSTEM",
   reason_code: "DAILY_VELOCITY_LIMIT_EXCEEDED",
   reason_message: "Needs manual review.",
+  rule_revision: 3,
   created_at: "2026-10-24T09:00:00Z",
 };
 
@@ -117,6 +118,10 @@ describe("HistoryPage (US-06)", () => {
 
     expect(await screen.findByText("OPERATOR_VERIFIED")).toBeInTheDocument();
     expect(screen.getByText("Actor: operator-42")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(`Compare event ${initialEvent.event_id}`));
+    fireEvent.click(screen.getByLabelText(`Compare event ${manualEvent.event_id}`));
+    expect(screen.getByRole("region", { name: "Decision comparison" })).toHaveTextContent("Rule revision: 3");
+    expect(screen.getByRole("region", { name: "Decision comparison" })).toHaveTextContent("operator-42");
     expect(api.GET).toHaveBeenLastCalledWith(
       "/transactions/{transaction_id}/decisions",
       expect.objectContaining({

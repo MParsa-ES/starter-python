@@ -166,6 +166,13 @@ class DecisionExplanationSerializer(serializers.Serializer):
     rule_revision = serializers.IntegerField(read_only=True, allow_null=True)
 
 
+class DecisionExplanationSummarySerializer(serializers.Serializer):
+    decision_id = serializers.UUIDField(read_only=True)
+    transaction_id = serializers.UUIDField(read_only=True)
+    decision = serializers.ChoiceField(choices=["APPROVE", "REJECT", "REVIEW"], read_only=True)
+    evaluated_at = serializers.DateTimeField(read_only=True)
+
+
 class RiskAssessmentResponseSerializer(serializers.Serializer):
     """
     Output contract for POST /api/v1/risk-assessments (201 Created)

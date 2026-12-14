@@ -11,6 +11,7 @@ describe("decision explanations", () => {
   it("shows recorded reasons and follows the next cursor", async () => {
     vi.mocked(api.GET)
       .mockResolvedValueOnce({ data: { items: [{ code: "MATCH", message: "Rule matched", rule_id: "rule-id", rule_revision: 2 }], next_cursor: "next" }, response: new Response() } as never)
+      .mockResolvedValueOnce({ data: { decision_id: "decision-id", transaction_id: "transaction-id", decision: "REJECT", evaluated_at: "2026-01-01T00:00:00Z" }, response: new Response() } as never)
       .mockResolvedValueOnce({ data: { items: [{ code: "SECOND", message: "Second reason", rule_id: null, rule_revision: null }], next_cursor: null }, response: new Response() } as never);
     render(<ExplanationsPage />);
     fireEvent.change(screen.getByLabelText("Access token"), { target: { value: "token" } });
@@ -18,6 +19,8 @@ describe("decision explanations", () => {
     fireEvent.click(screen.getByText("Load reasons"));
     expect(await screen.findByText("Rule matched")).toBeInTheDocument();
     expect(screen.getByText(/Rule revision: 2/)).toBeInTheDocument();
+    expect(screen.getByText("REJECT")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View transaction timeline" })).toHaveAttribute("href", "/history?transaction_id=transaction-id");
     fireEvent.click(screen.getByText("More reasons"));
     expect(await screen.findByText("Second reason")).toBeInTheDocument();
     await waitFor(() => expect(api.GET).toHaveBeenLastCalledWith("/risk-assessments/{decision_id}/reasons", expect.objectContaining({
@@ -37,6 +40,7 @@ describe("decision explanations", () => {
   it("prevents duplicate submissions while reasons are loading", async () => {
     let finish!: (value: never) => void;
     vi.mocked(api.GET).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    vi.mocked(api.GET).mockResolvedValueOnce({ data: { decision_id: "decision-id", transaction_id: "transaction-id", decision: "APPROVE", evaluated_at: "2026-01-01T00:00:00Z" }, response: new Response() } as never);
     render(<ExplanationsPage />);
     fireEvent.change(screen.getByLabelText("Access token"), { target: { value: "token" } });
     fireEvent.change(screen.getByLabelText("Decision ID"), { target: { value: "decision-id" } });
