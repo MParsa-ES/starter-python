@@ -1,0 +1,132 @@
+diff --git a/docs/test-matrix.md b/docs/test-matrix.md
+index d76c1f7..4b015c4 100644
+--- a/docs/test-matrix.md
++++ b/docs/test-matrix.md
+@@ -9,6 +9,9 @@
+ | `TC-005` | Request an empty range (`start` == `end`); return zeros | Edge case | Backend (unit) | Covered | `test_empty_range_gives_all_zeros`, `test_start_equal_to_end_is_an_empty_but_valid_range` |
+ | `TC-006` | Include `X-Correlation-ID` in a successful response | Happy path | Backend (unit) | Covered | `test_response_carries_the_correlation_header` |
+ | `TC-007` | Count decisions and filter by time range in PostgreSQL | Happy path | Backend (integration) | Covered | `test_count_decisions_by_type_groups_correctly`, `test_count_decisions_by_type_respects_time_range` |
+-| `TC-008` | Count open manual review queue items (`queue_size_now`) from the database | Happy path | Backend (integration) | Not covered | Depends on `ManualReviewItem` (US-04A), which was not implemented when this matrix was written. |
+-| `TC-009` | Display the dashboard and automatically call the API when the date filter changes | Happy path | Frontend | Not covered | Dashboard frontend (US-03B) was not planned for this sprint. |
+-| `TC-010` | Clearly display backend validation errors (Problem Details) in the UI | Edge case | Frontend | Not covered | The dashboard frontend component had not yet been developed. |
++| `TC-008` | Count only OPEN items even when the decision range is empty | Edge case | Backend (integration) | Covered | `test_empty_range_still_counts_only_open_reviews` |
++| `TC-009` | Display the dashboard and automatically call the API when the date filter changes | Happy path | Frontend | Partial | `DashboardPage.test.tsx` covers initial load; valid filter changes still need a test. |
++| `TC-010` | Clearly display backend validation errors (Problem Details) in the UI | Edge case | Frontend | Partial | `DashboardPage.test.tsx` covers a 403 response and client-side validation, not a backend 400. |
++| `TC-011` | Include start and exclude end across adjacent ranges | Edge case | Backend (integration) | Covered | `test_decision_range_includes_start_and_excludes_end` |
++| `TC-012` | Require manager membership and verify 401 and 403 response contracts | Access control | Backend (API) | Covered | `test_anonymous_request_returns_401`, `test_non_manager_returns_403` |
++| `TC-013` | Verify manager responses against OpenAPI (200 and 400) | Contract | Backend (API) | Covered | `test_valid_range_returns_statistics`, `test_reversed_range_returns_400_problem_details` |
+diff --git a/s4_rsk/dashboard/test_selectors.py b/s4_rsk/dashboard/test_selectors.py
+index 7b830e4..74f70eb 100644
+--- a/s4_rsk/dashboard/test_selectors.py
++++ b/s4_rsk/dashboard/test_selectors.py
+@@ -4,6 +4,8 @@ import pytest
+ 
+ from assessments.models import DecisionType, RiskAssessment, TransferType
+ from dashboard.selectors import count_decisions_by_type
++from dashboard.services import build_statistics
++from reviews.models import ManualReviewItem, ReviewState
+ 
+ SOURCE_ACCOUNT_ID = "0192a7d1-0001-7000-8000-00000000a001"
+ DEST_ACCOUNT_ID = "0192a7d1-0002-7000-8000-00000000a002"
+@@ -56,3 +58,36 @@ def test_count_decisions_by_type_respects_time_range():
+ 
+     counts_in = count_decisions_by_type(now - timedelta(days=6), now)
+     assert counts_in.get("REVIEW") == 1
++
++
++@pytest.mark.django_db
++def test_decision_range_includes_start_and_excludes_end():
++    start = datetime(2026, 10, 24, tzinfo=timezone.utc)
++    end = start + timedelta(days=1)
++    first = create_assessment("0192a7e4-6b1d-7c3e-9a41-2f5d8e0b7c15", DecisionType.APPROVE)
++    last = create_assessment("0192a7e4-6b1d-7c3e-9a41-2f5d8e0b7c16", DecisionType.REJECT)
++    RiskAssessment.objects.filter(pk=first.pk).update(evaluated_at=start)
++    RiskAssessment.objects.filter(pk=last.pk).update(evaluated_at=end)
++
++    assert count_decisions_by_type(start, end) == {"APPROVE": 1}
++    assert count_decisions_by_type(end, end + timedelta(days=1)) == {"REJECT": 1}
++
++
++@pytest.mark.django_db
++def test_empty_range_still_counts_only_open_reviews(django_user_model):
++    actor = django_user_model.objects.create_user(username="reviewer")
++    now = datetime.now(timezone.utc)
++    for index, state in enumerate((ReviewState.OPEN, ReviewState.CLAIMED, ReviewState.DECIDED)):
++        assessment = create_assessment(f"0192a7e4-6b1d-7c3e-9a41-2f5d8e0b7c2{index}", DecisionType.REVIEW)
++        ManualReviewItem.objects.create(
++            assessment=assessment,
++            transaction_id=assessment.transaction_id,
++            state=state,
++            claimed_by=None if state == ReviewState.OPEN else actor,
++            claimed_at=None if state == ReviewState.OPEN else now,
++            decided_at=now if state == ReviewState.DECIDED else None,
++        )
++
++    stats = build_statistics(now, now)
++    assert stats["decisions"] == {"APPROVE": 0, "REVIEW": 0, "REJECT": 0}
++    assert stats["queue_size_now"] == 1
+diff --git a/s4_rsk/dashboard/test_views.py b/s4_rsk/dashboard/test_views.py
+index 4dc69f5..71c39d8 100644
+--- a/s4_rsk/dashboard/test_views.py
++++ b/s4_rsk/dashboard/test_views.py
+@@ -3,9 +3,11 @@ from django.contrib.auth.models import Group
+ from rest_framework.test import APIClient
+ from rest_framework_simplejwt.tokens import AccessToken
+ 
++from common.openapi_contract import assert_response_matches
+ from dashboard import selectors
+ 
+-URL = "/api/v1/risk-statistics"
++PATH = "/risk-statistics"
++URL = f"/api/v1{PATH}"
+ RANGE = {"start": "2026-10-24T00:00:00Z", "end": "2026-10-25T00:00:00Z"}
+ REVERSED = {"start": "2026-10-25T00:00:00Z", "end": "2026-10-24T00:00:00Z"}
+ 
+@@ -19,14 +21,17 @@ def manager_client(db, django_user_model):
+     return client
+ 
+ 
++@pytest.mark.openapi
+ def test_anonymous_request_returns_401():
+     response = APIClient().get(URL, RANGE)
+ 
+     assert response.status_code == 401
+     assert response["Content-Type"].startswith("application/problem+json")
+     assert response.data["status"] == 401
++    assert_response_matches(response, path_template=PATH, method="GET")
+ 
+ 
++@pytest.mark.openapi
+ @pytest.mark.parametrize("role", ["operator", "analyst", "payment_service", None])
+ def test_non_manager_returns_403(db, django_user_model, role):
+     user = django_user_model.objects.create_user(username="non-manager", is_staff=role is None)
+@@ -40,8 +45,10 @@ def test_non_manager_returns_403(db, django_user_model, role):
+     assert response.status_code == 403
+     assert response["Content-Type"].startswith("application/problem+json")
+     assert response.data["status"] == 403
++    assert_response_matches(response, path_template=PATH, method="GET")
+ 
+ 
++@pytest.mark.openapi
+ def test_valid_range_returns_statistics(monkeypatch, manager_client):
+     monkeypatch.setattr(
+         selectors, "count_decisions_by_type", lambda start, end: {"APPROVE": 5, "REJECT": 1}
+@@ -53,8 +60,10 @@ def test_valid_range_returns_statistics(monkeypatch, manager_client):
+     assert response.status_code == 200
+     assert response.data["decisions"] == {"APPROVE": 5, "REVIEW": 0, "REJECT": 1}
+     assert response.data["queue_size_now"] == 2
++    assert_response_matches(response, path_template=PATH, method="GET")
+ 
+ 
++@pytest.mark.openapi
+ def test_reversed_range_returns_400_problem_details(manager_client):
+     response = manager_client.get(URL, REVERSED)
+ 
+@@ -62,6 +71,7 @@ def test_reversed_range_returns_400_problem_details(manager_client):
+     assert response["Content-Type"].startswith("application/problem+json")
+     assert response.data["code"] == "VALIDATION_ERROR"
+     assert response.data["status"] == 400
++    assert_response_matches(response, path_template=PATH, method="GET")
+ 
+ 
+ def test_missing_parameters_return_400(manager_client):
