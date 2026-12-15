@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { AuthContext, type AuthContextValue } from "../auth/authContext";
@@ -56,6 +56,30 @@ function renderWithAuth(authenticated: boolean, onNavigate = vi.fn()) {
 
 describe("ManualReviewPage (US-04)", () => {
   beforeEach(() => vi.resetAllMocks());
+
+  it("ignores a late initial response after switching filters", async () => {
+    let finish!: () => void;
+    vi.mocked(api.GET)
+      .mockReturnValueOnce(new Promise((resolve) => {
+        finish = () => resolve({ data: { items: [openItem], next_cursor: null }, response: new Response() });
+      }) as never)
+      .mockResolvedValueOnce({ data: { items: [], next_cursor: null }, response: new Response() } as never);
+    renderWithAuth(true);
+    expect(screen.getByText(/Loading manual review queue/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Decided" }));
+    expect(await screen.findByText(/No manual review items/)).toBeInTheDocument();
+    await act(async () => { finish(); });
+    expect(screen.queryByText(`TX: ${TX_ID}`)).not.toBeInTheDocument();
+    expect(screen.getByText(/No manual review items/)).toBeInTheDocument();
+  });
+
+  it("does not report a failed request as an empty queue", async () => {
+    vi.mocked(api.GET).mockRejectedValueOnce(new Error("Offline"));
+    renderWithAuth(true);
+    expect(await screen.findByText(/Queue unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText(/No manual review items/)).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("NETWORK_ERROR");
+  });
 
   it("prompts unauthenticated visitors to sign in", () => {
     const onNavigate = vi.fn();
