@@ -113,9 +113,10 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
 
   useEffect(() => {
     if (!isAuthenticated) return;
+    let active = true;
     const request = ++queueRequest.current;
     void fetchQueue(stateFilter).then((result) => {
-      if (request !== queueRequest.current) return;
+      if (!active || request !== queueRequest.current) return;
       setLoading(false);
       setProblem(null);
       if (result.ok) {
@@ -126,7 +127,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
       }
     });
     return () => {
-      queueRequest.current++;
+      active = false;
     };
   }, [isAuthenticated, fetchQueue, stateFilter]);
 

@@ -7,7 +7,7 @@ export function ProblemDetails({ problem }: { problem: ProblemDetailsBody }) {
       <h2>{problem.title}</h2>
       <div className="row">
         <span>Status</span>
-        <code dir="ltr">{problem.status}</code>
+        <code dir="ltr">{problem.status === 0 ? "No HTTP response" : problem.status}</code>
       </div>
       {problem.code && (
         <div className="row">

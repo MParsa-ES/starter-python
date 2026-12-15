@@ -1,6 +1,8 @@
 // نمایش خطاهای بک‌اند با قالب RFC 9457 (Content-Type: application/problem+json).
 // بک‌اند S4-RSK این فیلدها را برمی‌گرداند: type, title, status, code, detail, correlation_id.
 
+import { toProblemDetails } from "./helpers";
+
 export type ProblemDetailsBody = {
   type?: string;
   title: string;
@@ -17,7 +19,7 @@ export async function readProblem(res: Response): Promise<ProblemDetailsBody | n
   try {
     const body = (await res.json()) as Partial<ProblemDetailsBody>;
     if (typeof body.title !== "string") return null;
-    return { ...body, title: body.title, status: body.status ?? res.status };
+    return toProblemDetails(body, res.status);
   } catch {
     return null;
   }
