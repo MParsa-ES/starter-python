@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import { toProblemDetails } from "../api/helpers";
 import type { components } from "../api/schema";
@@ -53,7 +53,9 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
   const { isAuthenticated, getAuthHeaders, refreshAccessToken } = useAuth();
 
   const [mode, setMode] = useState<HistoryMode>("search");
-  const [problem, setProblem] = useState<ProblemDetailsBody | null>(null);
+  const [searchProblem, setProblem] = useState<ProblemDetailsBody | null>(null);
+  const [timelineProblem, setTimelineProblem] = useState<ProblemDetailsBody | null>(null);
+  const problem = mode === "search" ? searchProblem : timelineProblem;
   const [validationError, setValidationError] = useState("");
 
   // Event search state
@@ -62,7 +64,11 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
   const [toInput, setToInput] = useState("");
   const [events, setEvents] = useState<DecisionEvent[]>([]);
   const [searchCursor, setSearchCursor] = useState<string | null>(null);
-  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(true);
+  const searchRequest = useRef(0);
+  const appliedFilters = useRef<{ decision: DecisionFilter; from: string; to: string }>({
+    decision: "ALL", from: "", to: "",
+  });
 
   // Transaction timeline state
   const [txIdInput, setTxIdInput] = useState("");
@@ -120,7 +126,6 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
 
   const loadEvents = useCallback(
     async (filters: { decision: DecisionFilter; from: string; to: string }, next?: string) => {
-      setProblem(null);
       setValidationError("");
 
       const rangeError = validateTimeRange(filters.from, filters.to);
@@ -129,17 +134,25 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
         return;
       }
 
+      setProblem(null);
+      if (!next) {
+        setEvents([]);
+        setSearchCursor(null);
+      }
+      const request = ++searchRequest.current;
       setSearchLoading(true);
       try {
         const result = await fetchEvents(filters, next);
+        if (request !== searchRequest.current) return;
         if (!result.ok) {
           setProblem(result.problem);
           return;
         }
+        appliedFilters.current = filters;
         setEvents((prev) => (next ? [...prev, ...result.items] : result.items));
         setSearchCursor(result.nextCursor);
       } finally {
-        setSearchLoading(false);
+        if (request === searchRequest.current) setSearchLoading(false);
       }
     },
     [fetchEvents],
@@ -148,7 +161,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
   const loadTimeline = useCallback(
     async (transactionId: string, next?: string) => {
       const cleaned = transactionId.trim();
-      setProblem(null);
+      setTimelineProblem(null);
       setValidationError("");
 
       if (!UUID_REGEX.test(cleaned)) {
@@ -156,6 +169,11 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
         return;
       }
 
+      if (!next) {
+        setTimeline([]);
+        setTimelineCursor(null);
+        setLoadedTxId("");
+      }
       setTimelineLoading(true);
       try {
         const query = { limit: 50, ...(next ? { cursor: next } : {}) };
@@ -177,12 +195,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
         }
 
         if (res.error || !res.data) {
-          if (!next) {
-            setTimeline([]);
-            setTimelineCursor(null);
-            setLoadedTxId("");
-          }
-          setProblem(toProblemDetails(res.error, res.response.status, "Could not load transaction history"));
+          setTimelineProblem(toProblemDetails(res.error, res.response.status, "Could not load transaction history"));
           return;
         }
 
@@ -190,7 +203,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
         setTimeline((prev) => (next ? [...prev, ...res.data.items] : res.data.items));
         setTimelineCursor(res.data.next_cursor);
       } catch (err) {
-        setProblem({
+        setTimelineProblem({
           title: "Could not reach backend service",
           status: 0,
           code: "NETWORK_ERROR",
@@ -206,8 +219,11 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
   useEffect(() => {
     if (!isAuthenticated) return;
     let active = true;
-    void fetchEvents({ decision: "ALL", from: "", to: "" }).then((result) => {
-      if (!active) return;
+    const request = ++searchRequest.current;
+    const filters = appliedFilters.current;
+    void fetchEvents(filters).then((result) => {
+      if (!active || request !== searchRequest.current) return;
+      setSearchLoading(false);
       if (result.ok) {
         setEvents(result.items);
         setSearchCursor(result.nextCursor);
@@ -290,7 +306,6 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
               onClick={() => {
                 setMode("search");
                 setValidationError("");
-                setProblem(null);
               }}
             >
               Event Search
@@ -303,7 +318,6 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
               onClick={() => {
                 setMode("timeline");
                 setValidationError("");
-                setProblem(null);
               }}
             >
               Transaction Timeline
@@ -405,11 +419,13 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
           </div>
 
           {events.length === 0 ? (
-            <p className="hint-box">
-              {searchLoading ? "Loading decision events…" : "No decision events matched your search filters."}
+            <p className="hint-box" aria-live="polite">
+              {searchLoading ? "Loading decision events…" : searchProblem
+                ? "Events unavailable. Select Search events to retry."
+                : "No decision events matched your search filters."}
             </p>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap" role="region" aria-label="Decision events" tabIndex={0}>
               <table className="data-table">
                 <thead>
                   <tr>
@@ -451,6 +467,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
                         <button
                           type="button"
                           className="btn-secondary"
+                          disabled={timelineLoading}
                           onClick={() => openTransactionTimeline(ev.transaction_id)}
                         >
                           Timeline
@@ -469,12 +486,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
                 type="button"
                 className="btn-secondary"
                 disabled={searchLoading}
-                onClick={() =>
-                  void loadEvents(
-                    { decision: decisionFilter, from: fromInput.trim(), to: toInput.trim() },
-                    searchCursor,
-                  )
-                }
+                onClick={() => void loadEvents(appliedFilters.current, searchCursor)}
               >
                 Load more
               </button>
@@ -495,9 +507,11 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
           </div>
 
           {timeline.length === 0 ? (
-            <p className="hint-box">
+            <p className="hint-box" aria-live="polite">
               {timelineLoading
                 ? "Loading transaction timeline…"
+                : timelineProblem ? "Timeline unavailable. Check the transaction UUID and retry."
+                : loadedTxId ? "No decision events for this transaction."
                 : "Enter a transaction UUID above or click 'Timeline' on any event in Event Search."}
             </p>
           ) : (

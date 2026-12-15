@@ -844,6 +844,57 @@ button:disabled {
 }
 
 
+/* Keep wide data grids scrollable inside the panel, not the viewport. */
+.console-main,
+.console-content,
+.page-stack,
+.page-stack .panel,
+.field,
+.topbar-actions {
+  min-width: 0;
+}
+
+.console-layout :is(button, a, input, select, textarea, .table-wrap):focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.console-topbar,
+.topbar-actions {
+  flex-wrap: wrap;
+}
+
+.console-layout :is(.user-pill, .badge, .sub, .timeline-meta, .hint-box) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .console-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .console-topbar,
+  .console-content,
+  .page-stack .panel {
+    padding: 12px;
+  }
+
+  .page-stack .filter-grid,
+  .page-stack .decision-choice-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field :is(input, select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .console-layout :is(.pill-btn, .btn-primary, .btn-secondary) {
+    min-height: 44px;
+  }
+}
+
 /* Manual review decision drawer (US-04) */
 .decision-drawer {
   border-color: var(--primary);

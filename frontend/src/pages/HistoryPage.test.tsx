@@ -60,6 +60,31 @@ function renderWithAuth(authenticated: boolean, onNavigate = vi.fn()) {
 describe("HistoryPage (US-06)", () => {
   beforeEach(() => vi.resetAllMocks());
 
+  it("uses applied filters for pagination even when the form has unsaved edits", async () => {
+    vi.mocked(api.GET).mockResolvedValueOnce({
+      data: { items: [initialEvent], next_cursor: "page2" }, response: new Response(null),
+    } as never).mockResolvedValueOnce({
+      data: { items: [], next_cursor: null }, response: new Response(null),
+    } as never);
+    renderWithAuth(true);
+    const more = await screen.findByRole("button", { name: "Load more" });
+    fireEvent.change(screen.getByLabelText("Decision"), { target: { value: "REVIEW" } });
+    fireEvent.click(more);
+    expect(api.GET).toHaveBeenLastCalledWith("/decision-events", expect.objectContaining({
+      params: { query: { limit: 50, cursor: "page2" } },
+    }));
+    await waitFor(() => expect(more).not.toBeInTheDocument());
+  });
+
+  it("does not report an empty audit trail when search fails", async () => {
+    vi.mocked(api.GET).mockRejectedValueOnce(new Error("Offline"));
+    renderWithAuth(true);
+    expect(screen.getByText(/Loading decision events/)).toBeInTheDocument();
+    expect(await screen.findByText(/Events unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText(/No decision events matched/)).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("NETWORK_ERROR");
+  });
+
   it("prompts unauthenticated visitors to sign in", () => {
     const onNavigate = vi.fn();
     renderWithAuth(false, onNavigate);

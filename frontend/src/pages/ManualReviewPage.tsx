@@ -437,11 +437,11 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
         </div>
 
         {items.length === 0 ? (
-          <p className="hint-box">
+          <p className="hint-box" role="status">
             {loading ? "Loading manual review queue…" : problem ? "Queue unavailable. Select Refresh to try again." : "No manual review items match the selected state."}
           </p>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" role="region" aria-label="Manual review items" tabIndex={0}>
             <table className="data-table">
               <thead>
                 <tr>
