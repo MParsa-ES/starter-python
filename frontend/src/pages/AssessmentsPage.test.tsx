@@ -71,6 +71,17 @@ describe("AssessmentsPage (Session 10 SubmitOnce)", () => {
     expect(secondOpts?.body).toEqual(firstBody);
   });
 
+  it("explains the required account without replacing the 403 details", async () => {
+    vi.mocked(api.POST).mockResolvedValueOnce({
+      error: { title: "Forbidden", status: 403, code: "FORBIDDEN", correlation_id: "cid-403" },
+      response: new Response(null, { status: 403 }),
+    } as never);
+    renderWithAuth(true);
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
+    expect(await screen.findByText(/requires an active payment_service account/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("cid-403");
+  });
+
   it("displays readable RFC 9457 detail message on 409 CONFLICT", async () => {
     vi.mocked(api.POST).mockResolvedValue({
       error: {

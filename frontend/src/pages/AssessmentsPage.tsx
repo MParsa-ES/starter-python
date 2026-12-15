@@ -320,6 +320,9 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
             {notice.text}
           </p>
         )}
+        {problem?.status === 403 && (
+          <p className="hint-box">Risk assessment submission requires an active payment_service account (S3-PAY).</p>
+        )}
         {problem && <ProblemDetails problem={problem} />}
       </section>
 
