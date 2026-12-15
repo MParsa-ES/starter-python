@@ -33,3 +33,6 @@ node_modules/
 .vite/
 .work-docs/
 fire-results/
+
+# Temporary local patch files
+/*.patch

@@ -15,6 +15,7 @@ const NAV_ITEMS: NavItem[] = [
   { path: "/dashboard", label: "Risk Dashboard", tag: "US-03", section: "Operations" },
   { path: "/reviews", label: "Manual Review Queue", tag: "US-04", section: "Operations" },
   { path: "/history", label: "Decision History", tag: "US-06", section: "Operations" },
+  { path: "/deliveries", label: "Decision Deliveries", tag: "US-07", section: "Operations" },
   { path: "/explanations", label: "Decision Reasons", tag: "US-08", section: "Operations" },
   { path: "/rules", label: "Risk Rules", tag: "US-02", section: "Governance" },
   { path: "/blocklist", label: "Blocklist (IBAN)", tag: "US-05", section: "Governance" },
