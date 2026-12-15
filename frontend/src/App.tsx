@@ -6,6 +6,7 @@ import { ExplanationsPage } from "./pages/ExplanationsPage";
 import { BlocklistPage } from "./pages/BlocklistPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { HealthPage } from "./pages/HealthPage";
+import { DeliveriesPage } from "./pages/DeliveriesPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ManualReviewPage } from "./pages/ManualReviewPage";
@@ -46,6 +47,7 @@ function ConsoleRoutes() {
     if (path === "/dashboard") return <DashboardPage onNavigate={navigate} />;
     if (path === "/reviews") return <ManualReviewPage onNavigate={navigate} />;
     if (path === "/blocklist") return <BlocklistPage onNavigate={navigate} />;
+    if (path === "/deliveries") return <DeliveriesPage onNavigate={navigate} />;
     if (path === "/history") return <HistoryPage onNavigate={navigate} />;
     if (path === "/rules") return <RulesPage onNavigate={navigate} />;
     if (path === "/explanations") return <ExplanationsPage onNavigate={navigate} />;
