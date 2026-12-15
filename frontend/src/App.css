@@ -895,6 +895,53 @@ button:disabled {
   }
 }
 
+.health-card .row,
+.dashboard-split .legend-row {
+  flex-wrap: wrap;
+}
+
+.health-card,
+.narrow-panel,
+.dashboard-split,
+.kpi-grid {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-split .donut-legend {
+  min-width: min(190px, 100%);
+}
+
+.health-card pre:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .health-card,
+  .narrow-panel {
+    padding: 12px;
+  }
+
+  .page-stack .kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-split .donut-wrap {
+    justify-content: center;
+    gap: 16px;
+  }
+
+  .dashboard-split .donut-svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .health-card button {
+    min-height: 44px;
+  }
+}
+
 /* Manual review decision drawer (US-04) */
 .decision-drawer {
   border-color: var(--primary);

@@ -108,6 +108,9 @@ describe('صفحه‌ی /health', () => {
 
     await screen.findByText(/Backend is available/)
     await screen.findByText(/All checks passed/)
+    expect(screen.getByRole('region', { name: 'Liveness' })).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByRole('region', { name: 'Readiness' })).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByRole('region', { name: 'Liveness response' })).toHaveAttribute('tabindex', '0')
     expect(fetchMock).toHaveBeenCalledTimes(4)
     for (const endpoint of ['/health', '/ready']) {
       expect(fetchMock.mock.calls.filter(([url]) => url.endsWith(endpoint))).toHaveLength(2)

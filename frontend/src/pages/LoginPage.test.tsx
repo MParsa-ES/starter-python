@@ -74,7 +74,14 @@ describe("Authentication & Console Navigation", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
+    const form = screen.getByRole("form", { name: "Sign in" });
+    expect(form).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByLabelText("Username")).toBeDisabled();
+    expect(screen.getByLabelText("Password")).toBeDisabled();
     const alert = await screen.findByRole("alert");
+    expect(form).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByLabelText("Username")).toBeEnabled();
+    expect(screen.getByLabelText("Password")).toBeEnabled();
     expect(alert).toHaveTextContent("Authentication required or failed");
     expect(alert).toHaveTextContent("UNAUTHORIZED");
   });

@@ -71,6 +71,23 @@ describe("AssessmentsPage (Session 10 SubmitOnce)", () => {
     expect(secondOpts?.body).toEqual(firstBody);
   });
 
+  it("locks the submitted fields until the decision arrives", async () => {
+    vi.mocked(api.POST).mockResolvedValueOnce({
+      data: sampleDecision, response: new Response(null, { status: 201 }),
+    } as never);
+    renderWithAuth(true);
+    const form = screen.getByRole("form", { name: "Transfer assessment" });
+    const fields = form.querySelectorAll("input, select");
+    expect(fields.length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
+    expect(form).toHaveAttribute("aria-busy", "true");
+    fields.forEach(field => expect(field).toBeDisabled());
+    const region = await screen.findByRole("region", { name: "Recent decisions" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(form).toHaveAttribute("aria-busy", "false");
+    fields.forEach(field => expect(field).toBeEnabled());
+  });
+
   it("explains the required account without replacing the 403 details", async () => {
     vi.mocked(api.POST).mockResolvedValueOnce({
       error: { title: "Forbidden", status: 403, code: "FORBIDDEN", correlation_id: "cid-403" },

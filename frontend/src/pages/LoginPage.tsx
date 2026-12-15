@@ -16,6 +16,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setProblem(null);
     setBusy(true);
     try {
@@ -60,7 +61,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
       {problem && <ProblemDetails problem={problem} />}
 
-      <form className="form-stack" onSubmit={(event) => void handleSubmit(event)}>
+      <form aria-label="Sign in" aria-busy={busy} className="form-stack" onSubmit={(event) => void handleSubmit(event)}>
         <label className="field">
           <span>Username</span>
           <input
@@ -68,6 +69,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
             required
             autoComplete="username"
             placeholder="e.g. manager"
+            disabled={busy}
             value={username}
             onChange={(event) => setUsername(event.target.value)}
           />
@@ -79,6 +81,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
             type="password"
             required
             autoComplete="current-password"
+            disabled={busy}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />

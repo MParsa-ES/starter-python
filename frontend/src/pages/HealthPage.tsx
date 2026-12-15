@@ -41,7 +41,7 @@ async function check(probe: Probe, signal: AbortSignal): Promise<Result> {
 function ProbeDetails({ probe, result }: { probe: Probe; result?: Result }) {
   const live = probe === "health";
   return (
-    <section aria-label={live ? "Liveness" : "Readiness"}>
+    <section aria-busy={!result} aria-label={live ? "Liveness" : "Readiness"}>
       <div className="row">
         <strong>{live ? "Liveness" : "Readiness"}</strong>
         <code>GET {API_BASE_URL}/{probe}</code>
@@ -56,7 +56,7 @@ function ProbeDetails({ probe, result }: { probe: Probe; result?: Result }) {
         </p>}
         <div className="row"><span>HTTP status</span><code>{result.status ?? "No response"}</code></div>
         <div className="row"><span>Response time</span><code>{result.ms} ms</code></div>
-        {live && result.data && <pre>{JSON.stringify(result.data, null, 2)}</pre>}
+        {live && result.data && <pre tabIndex={0} role="region" aria-label="Liveness response">{JSON.stringify(result.data, null, 2)}</pre>}
       </>}
     </section>
   );
@@ -87,7 +87,7 @@ export function HealthPage() {
 
   const healthy = results.health?.data && results.ready?.data;
   return (
-    <main className="card" dir="ltr">
+    <main className="card health-card" dir="ltr">
       <h1>LabBank · S4-RSK</h1>
       <p className="sub" role="status">{!checked ? "Checking service…" :
         `${healthy ? "All checks passed" : "Some checks failed"} · Last checked: ${checked}`}</p>
