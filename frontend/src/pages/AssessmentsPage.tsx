@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import { toProblemDetails } from "../api/helpers";
 import type { ProblemDetailsBody } from "../api/problem";
@@ -40,6 +40,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
   const [destinationIban, setDestinationIban] = useState("IR760990000000100324200002");
   const [amountInput, setAmountInput] = useState("2500000");
 
+  const lastSubmission = useRef<{ signature: string; occurredAt: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [validationError, setValidationError] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "err" | "wait"; text: string } | null>(null);
@@ -115,7 +116,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
       return;
     }
 
-    const body = {
+    const fields = {
       transaction_id: txId,
       transfer_type: transferType,
       source_account_id: srcId,
@@ -123,8 +124,13 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
       destination_iban: transferType === "EXTERNAL" ? dstIban : null,
       amount: parsedAmount,
       currency: "IRR" as const,
-      occurred_at: currentUtcIso(),
     };
+    // occurred_at participates in the backend fingerprint. Reuse it on unchanged retries.
+    const signature = JSON.stringify([idempotencyKey, fields]);
+    if (lastSubmission.current?.signature !== signature) {
+      lastSubmission.current = { signature, occurredAt: currentUtcIso() };
+    }
+    const body = { ...fields, occurred_at: lastSubmission.current.occurredAt };
 
     setPending(true);
     try {

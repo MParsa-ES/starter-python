@@ -45,21 +45,30 @@ describe("AssessmentsPage (Session 10 SubmitOnce)", () => {
 
     renderWithAuth(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Network error. Press the button again: the same request will be sent, not a new one.",
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
-    expect(await screen.findByText(sampleDecision.decision_id)).toBeInTheDocument();
+    const clock = vi.spyOn(Date.prototype, "toISOString").mockReturnValue("2026-01-01T12:00:00.000Z");
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "Network error. Press the button again: the same request will be sent, not a new one.",
+      );
+      clock.mockReturnValue("2026-01-01T12:01:00.000Z");
+      fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
+      expect(await screen.findByText(sampleDecision.decision_id)).toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
 
     expect(api.POST).toHaveBeenCalledTimes(2);
-    const firstOpts = vi.mocked(api.POST).mock.calls[0]?.[1] as { headers?: Record<string, string> } | undefined;
-    const secondOpts = vi.mocked(api.POST).mock.calls[1]?.[1] as { headers?: Record<string, string> } | undefined;
+    type RequestOptions = { headers?: Record<string, string>; body: unknown };
+    const firstOpts = vi.mocked(api.POST).mock.calls[0]?.[1] as RequestOptions | undefined;
+    const secondOpts = vi.mocked(api.POST).mock.calls[1]?.[1] as RequestOptions | undefined;
     const firstKey = firstOpts?.headers?.["Idempotency-Key"];
     const secondKey = secondOpts?.headers?.["Idempotency-Key"];
     expect(firstKey).toBeTruthy();
     expect(firstKey).toBe(secondKey);
+    const firstBody = firstOpts?.body;
+    expect(firstBody).toHaveProperty("occurred_at", expect.any(String));
+    expect(secondOpts?.body).toEqual(firstBody);
   });
 
   it("displays readable RFC 9457 detail message on 409 CONFLICT", async () => {
