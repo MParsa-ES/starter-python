@@ -421,9 +421,37 @@ button:disabled {
   line-height: 1.5;
 }
 
+.console-skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 12px;
+  background: var(--sidebar-bg);
+  color: var(--sidebar-text);
+  transform: translateY(-150%);
+}
+
+.console-skip:focus { transform: none; }
+.console-menu-toggle { display: none; }
+
 @media (max-width: 860px) {
+  .console-menu-toggle {
+    display: block;
+    min-height: 44px;
+    background: transparent;
+    color: var(--sidebar-text);
+    border: 1px solid var(--sidebar-muted);
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .sidebar-nav:not(.is-open),
+  .console-sidebar .sidebar-footer { display: none; }
+  .sidebar-nav.is-open { margin-top: 12px; }
+
   .console-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .console-sidebar {

@@ -16,18 +16,24 @@ function normalizePath(pathname: string): string {
   return pathname.replace(/\/+$/, "") || "/";
 }
 
+function readPath() {
+  const path = normalizePath(window.location.pathname);
+  return path === "/" ? "/health" : path;
+}
+
 function ConsoleRoutes() {
-  const [path, setPath] = useState<string>(() => {
-    const initial = normalizePath(window.location.pathname);
-    if (initial === "/") {
-      window.history.replaceState(null, "", "/health");
-      return "/health";
-    }
-    return initial;
-  });
+  const [path, setPath] = useState(readPath);
 
   useEffect(() => {
-    const onPopState = () => setPath(normalizePath(window.location.pathname));
+    const onPopState = () => {
+      const next = readPath();
+      const { pathname, search, hash } = window.location;
+      if (normalizePath(pathname) === "/") {
+        window.history.replaceState(window.history.state, "", `${next}${search}${hash}`);
+      }
+      setPath(next);
+    };
+    onPopState();
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
@@ -59,6 +65,7 @@ function ConsoleRoutes() {
           <a
             href="/health"
             onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               event.preventDefault();
               navigate("/health");
             }}
