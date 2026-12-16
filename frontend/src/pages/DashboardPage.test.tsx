@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { DashboardPage } from "./DashboardPage";
@@ -9,6 +9,43 @@ vi.mock("../api/client", () => ({
 
 describe("DashboardPage (US-03)", () => {
   beforeEach(() => vi.resetAllMocks());
+
+  it("ignores an older request failing after a newer preset succeeds", async () => {
+    let failFirst!: (reason: Error) => void;
+    vi.mocked(api.GET)
+      .mockImplementationOnce(() => new Promise<never>((_, reject) => { failFirst = reject; }))
+      .mockResolvedValueOnce({
+        data: {
+          start: "2026-10-18T00:00:00Z", end: "2026-10-25T00:00:00Z",
+          decisions: { APPROVE: 0, REVIEW: 0, REJECT: 0 }, queue_size_now: 0,
+        },
+        response: new Response(null),
+      } as never);
+    render(<DashboardPage onNavigate={vi.fn()} />);
+    expect(screen.getByText(/Loading risk statistics/)).toBeInTheDocument();
+    const week = screen.getByRole("button", { name: "Last 7 days" });
+    fireEvent.click(week);
+    await screen.findByLabelText("Key risk metrics");
+    await act(async () => { failFirst(new Error("Old request failed")); });
+    expect(week).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/No risk assessments were recorded/)).toBeInTheDocument();
+  });
+
+  it("removes the previous snapshot when a new range fails", async () => {
+    vi.mocked(api.GET).mockResolvedValueOnce({
+      data: {
+        start: "2026-10-24T00:00:00Z", end: "2026-10-25T00:00:00Z",
+        decisions: { APPROVE: 1, REVIEW: 0, REJECT: 0 }, queue_size_now: 1,
+      }, response: new Response(null),
+    } as never).mockRejectedValueOnce(new Error("Offline"));
+    render(<DashboardPage onNavigate={vi.fn()} />);
+    await screen.findByLabelText("Key risk metrics");
+    fireEvent.click(screen.getByRole("button", { name: "Last 30 days" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("NETWORK_ERROR");
+    expect(screen.queryByLabelText("Key risk metrics")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
 
   it("loads statistics and renders KPI cards and queue snapshot", async () => {
     vi.mocked(api.GET).mockResolvedValue({

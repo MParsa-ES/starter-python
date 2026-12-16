@@ -421,9 +421,37 @@ button:disabled {
   line-height: 1.5;
 }
 
+.console-skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 12px;
+  background: var(--sidebar-bg);
+  color: var(--sidebar-text);
+  transform: translateY(-150%);
+}
+
+.console-skip:focus { transform: none; }
+.console-menu-toggle { display: none; }
+
 @media (max-width: 860px) {
+  .console-menu-toggle {
+    display: block;
+    min-height: 44px;
+    background: transparent;
+    color: var(--sidebar-text);
+    border: 1px solid var(--sidebar-muted);
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .sidebar-nav:not(.is-open),
+  .console-sidebar .sidebar-footer { display: none; }
+  .sidebar-nav.is-open { margin-top: 12px; }
+
   .console-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .console-sidebar {
@@ -843,6 +871,104 @@ button:disabled {
   color: var(--muted);
 }
 
+
+/* Keep wide data grids scrollable inside the panel, not the viewport. */
+.console-main,
+.console-content,
+.page-stack,
+.page-stack .panel,
+.field,
+.topbar-actions {
+  min-width: 0;
+}
+
+.console-layout :is(button, a, input, select, textarea, .table-wrap):focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.console-topbar,
+.topbar-actions {
+  flex-wrap: wrap;
+}
+
+.console-layout :is(.user-pill, .badge, .sub, .timeline-meta, .hint-box) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .console-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .console-topbar,
+  .console-content,
+  .page-stack .panel {
+    padding: 12px;
+  }
+
+  .page-stack .filter-grid,
+  .page-stack .decision-choice-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field :is(input, select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .console-layout :is(.pill-btn, .btn-primary, .btn-secondary) {
+    min-height: 44px;
+  }
+}
+
+.health-card .row,
+.dashboard-split .legend-row {
+  flex-wrap: wrap;
+}
+
+.health-card,
+.narrow-panel,
+.dashboard-split,
+.kpi-grid {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-split .donut-legend {
+  min-width: min(190px, 100%);
+}
+
+.health-card pre:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .health-card,
+  .narrow-panel {
+    padding: 12px;
+  }
+
+  .page-stack .kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-split .donut-wrap {
+    justify-content: center;
+    gap: 16px;
+  }
+
+  .dashboard-split .donut-svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .health-card button {
+    min-height: 44px;
+  }
+}
 
 /* Manual review decision drawer (US-04) */
 .decision-drawer {

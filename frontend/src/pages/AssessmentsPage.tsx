@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import { toProblemDetails } from "../api/helpers";
 import type { ProblemDetailsBody } from "../api/problem";
@@ -40,6 +40,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
   const [destinationIban, setDestinationIban] = useState("IR760990000000100324200002");
   const [amountInput, setAmountInput] = useState("2500000");
 
+  const lastSubmission = useRef<{ signature: string; occurredAt: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [validationError, setValidationError] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "err" | "wait"; text: string } | null>(null);
@@ -115,7 +116,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
       return;
     }
 
-    const body = {
+    const fields = {
       transaction_id: txId,
       transfer_type: transferType,
       source_account_id: srcId,
@@ -123,8 +124,13 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
       destination_iban: transferType === "EXTERNAL" ? dstIban : null,
       amount: parsedAmount,
       currency: "IRR" as const,
-      occurred_at: currentUtcIso(),
     };
+    // occurred_at participates in the backend fingerprint. Reuse it on unchanged retries.
+    const signature = JSON.stringify([idempotencyKey, fields]);
+    if (lastSubmission.current?.signature !== signature) {
+      lastSubmission.current = { signature, occurredAt: currentUtcIso() };
+    }
+    const body = { ...fields, occurred_at: lastSubmission.current.occurredAt };
 
     setPending(true);
     try {
@@ -222,7 +228,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
           Active <code>Idempotency-Key</code>: <code>{idempotencyKey}</code>
         </p>
 
-        <form className="form-stack" onSubmit={(event) => void handleSubmit(event)}>
+        <form aria-label="Transfer assessment" aria-busy={pending} className="form-stack" onSubmit={(event) => void handleSubmit(event)}>
           <div className="filter-grid">
             <label className="field">
               <span>Transaction ID (UUID)</span>
@@ -230,6 +236,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
                 type="text"
                 dir="ltr"
                 required
+                disabled={pending}
                 value={transactionId}
                 onChange={(event) => setTransactionId(event.target.value)}
               />
@@ -238,6 +245,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
             <label className="field">
               <span>Transfer Type</span>
               <select
+                disabled={pending}
                 value={transferType}
                 onChange={(event) => setTransferType(event.target.value as TransferType)}
               >
@@ -253,6 +261,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
                 min={1}
                 step={1}
                 required
+                disabled={pending}
                 value={amountInput}
                 onChange={(event) => setAmountInput(event.target.value)}
               />
@@ -266,6 +275,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
                 type="text"
                 dir="ltr"
                 required
+                disabled={pending}
                 value={sourceAccountId}
                 onChange={(event) => setSourceAccountId(event.target.value)}
               />
@@ -278,6 +288,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
                   type="text"
                   dir="ltr"
                   required
+                  disabled={pending}
                   value={destinationAccountId}
                   onChange={(event) => setDestinationAccountId(event.target.value)}
                 />
@@ -290,6 +301,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
                   dir="ltr"
                   required
                   maxLength={26}
+                  disabled={pending}
                   value={destinationIban}
                   onChange={(event) => setDestinationIban(event.target.value)}
                 />
@@ -314,6 +326,9 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
             {notice.text}
           </p>
         )}
+        {problem?.status === 403 && (
+          <p className="hint-box">Risk assessment submission requires an active payment_service account (S3-PAY).</p>
+        )}
         {problem && <ProblemDetails problem={problem} />}
       </section>
 
@@ -325,7 +340,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
         {results.length === 0 ? (
           <p className="hint-box">Submit a transfer above to see its persisted decision.</p>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" role="region" aria-label="Recent decisions" tabIndex={0}>
             <table className="data-table">
               <thead>
                 <tr>
@@ -359,6 +374,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
                       <button
                         type="button"
                         className="btn-secondary"
+                        disabled={pending}
                         onClick={() => void refreshLatestDecision(item.decision_id)}
                       >
                         Reload

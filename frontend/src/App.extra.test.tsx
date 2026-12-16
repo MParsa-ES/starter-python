@@ -93,11 +93,13 @@ describe('صفحه‌ی /health', () => {
 
   it('کلیک روی بررسی دوباره درخواست تازه می‌فرستد', async () => {
     window.history.replaceState(null, '', '/health')
-    const fetchMock = vi.fn().mockResolvedValue({
+    const fetchMock = vi.fn(async (url: string) => ({
       ok: true,
       status: 200,
-      json: async () => ({ status: 'UP', service: 's4-rsk' }),
-    })
+      json: async () => url.endsWith('/ready')
+        ? { status: 'READY', service: 's4-rsk', database: 'CONNECTED' }
+        : { status: 'UP', service: 's4-rsk' },
+    }))
     vi.stubGlobal('fetch', fetchMock)
 
     render(<App />)
@@ -105,6 +107,25 @@ describe('صفحه‌ی /health', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
 
     await screen.findByText(/Backend is available/)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await screen.findByText(/All checks passed/)
+    expect(screen.getByRole('region', { name: 'Liveness' })).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByRole('region', { name: 'Readiness' })).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByRole('region', { name: 'Liveness response' })).toHaveAttribute('tabindex', '0')
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    for (const endpoint of ['/health', '/ready']) {
+      expect(fetchMock.mock.calls.filter(([url]) => url.endsWith(endpoint))).toHaveLength(2)
+    }
+  })
+
+  it('keeps liveness visible when readiness returns 503', async () => {
+    window.history.replaceState(null, '', '/health')
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/ready')
+      ? new Response(null, { status: 503 })
+      : Response.json({ status: 'UP', service: 's4-rsk' })))
+    render(<App />)
+    await screen.findByText(/Some checks failed/)
+    expect(screen.getByText(/Backend is available/)).toBeInTheDocument()
+    expect(screen.getByText('Service not ready')).toBeInTheDocument()
+    expect(screen.getByText('503')).toBeInTheDocument()
   })
 })

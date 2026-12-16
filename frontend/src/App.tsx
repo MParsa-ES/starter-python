@@ -6,6 +6,7 @@ import { ExplanationsPage } from "./pages/ExplanationsPage";
 import { BlocklistPage } from "./pages/BlocklistPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { HealthPage } from "./pages/HealthPage";
+import { DeliveriesPage } from "./pages/DeliveriesPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ManualReviewPage } from "./pages/ManualReviewPage";
@@ -16,18 +17,24 @@ function normalizePath(pathname: string): string {
   return pathname.replace(/\/+$/, "") || "/";
 }
 
+function readPath() {
+  const path = normalizePath(window.location.pathname);
+  return path === "/" ? "/health" : path;
+}
+
 function ConsoleRoutes() {
-  const [path, setPath] = useState<string>(() => {
-    const initial = normalizePath(window.location.pathname);
-    if (initial === "/") {
-      window.history.replaceState(null, "", "/health");
-      return "/health";
-    }
-    return initial;
-  });
+  const [path, setPath] = useState(readPath);
 
   useEffect(() => {
-    const onPopState = () => setPath(normalizePath(window.location.pathname));
+    const onPopState = () => {
+      const next = readPath();
+      const { pathname, search, hash } = window.location;
+      if (normalizePath(pathname) === "/") {
+        window.history.replaceState(window.history.state, "", `${next}${search}${hash}`);
+      }
+      setPath(next);
+    };
+    onPopState();
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
@@ -47,6 +54,7 @@ function ConsoleRoutes() {
     if (path === "/dashboard") return <DashboardPage onNavigate={navigate} />;
     if (path === "/reviews") return <ManualReviewPage onNavigate={navigate} />;
     if (path === "/blocklist") return <BlocklistPage onNavigate={navigate} />;
+    if (path === "/deliveries") return <DeliveriesPage onNavigate={navigate} />;
     if (path === "/history") return <HistoryPage onNavigate={navigate} />;
     if (path === "/rules") return <RulesPage onNavigate={navigate} />;
     if (path === "/explanations") return <ExplanationsPage onNavigate={navigate} />;
@@ -60,6 +68,7 @@ function ConsoleRoutes() {
           <a
             href="/health"
             onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
               event.preventDefault();
               navigate("/health");
             }}

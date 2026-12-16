@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import { toProblemDetails } from "../api/helpers";
 import type { components } from "../api/schema";
@@ -115,6 +115,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   const [startInput, setStartInput] = useState(initialRange.start);
   const [endInput, setEndInput] = useState(initialRange.end);
   const [stats, setStats] = useState<RiskStatistics | null>(null);
+  const latestRequest = useRef(0);
   const [loading, setLoading] = useState(false);
   const [validationError, setValidationError] = useState("");
   const [problem, setProblem] = useState<ProblemDetailsBody | null>(null);
@@ -135,6 +136,8 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
         return;
       }
 
+      const request = ++latestRequest.current;
+      setStats(null);
       setLoading(true);
       try {
         let headers = getAuthHeaders();
@@ -143,8 +146,10 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           params: { query: { start, end } },
         });
 
+        if (request !== latestRequest.current) return;
         if (res.response.status === 401 && headers.Authorization) {
           const fresh = await refreshAccessToken();
+          if (request !== latestRequest.current) return;
           if (fresh) {
             headers = { Authorization: `Bearer ${fresh}` };
             res = await api.GET("/risk-statistics", {
@@ -154,12 +159,14 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           }
         }
 
+        if (request !== latestRequest.current) return;
         if (res.error || !res.data) {
           setProblem(toProblemDetails(res.error, res.response.status, "Could not load risk statistics"));
           return;
         }
         setStats(res.data);
       } catch (err) {
+        if (request !== latestRequest.current) return;
         setProblem({
           title: "Could not reach backend service",
           status: 0,
@@ -167,7 +174,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           detail: err instanceof Error ? err.message : "Network error",
         });
       } finally {
-        setLoading(false);
+        if (request === latestRequest.current) setLoading(false);
       }
     },
     [getAuthHeaders, refreshAccessToken],
@@ -232,6 +239,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
               key={key}
               type="button"
               className={`pill-btn${activePreset === key ? " is-active" : ""}`}
+              aria-pressed={activePreset === key}
               onClick={() => applyPreset(key)}
             >
               {label}
@@ -273,6 +281,10 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           </div>
         </form>
 
+        <p aria-live="polite" className="sub">
+          {loading ? "Loading risk statistics…" : problem ? "Statistics unavailable." : stats ?
+            `Showing ${stats.start} to ${stats.end} (UTC).` : null}
+        </p>
         {validationError && (
           <p role="status" className="badge err">
             {validationError}

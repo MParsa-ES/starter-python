@@ -31,7 +31,8 @@ export function ManualReviewPage({ onNavigate }: ManualReviewPageProps) {
   const [stateFilter, setStateFilter] = useState<StateFilter>("ALL");
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const queueRequest = useRef(0);
 
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [activeDecisionItem, setActiveDecisionItem] = useState<ReviewItem | null>(null);
@@ -91,10 +92,12 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
 
   const loadQueue = useCallback(
     async (filter: StateFilter, next?: string) => {
+      const request = ++queueRequest.current;
       setProblem(null);
       setLoading(true);
       try {
         const result = await fetchQueue(filter, next);
+        if (request !== queueRequest.current) return;
         if (!result.ok) {
           setProblem(result.problem);
           return;
@@ -102,7 +105,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
         setItems((prev) => (next ? [...prev, ...result.items] : result.items));
         setCursor(result.nextCursor);
       } finally {
-        setLoading(false);
+        if (request === queueRequest.current) setLoading(false);
       }
     },
     [fetchQueue],
@@ -111,8 +114,11 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
   useEffect(() => {
     if (!isAuthenticated) return;
     let active = true;
-    void fetchQueue("ALL").then((result) => {
-      if (!active) return;
+    const request = ++queueRequest.current;
+    void fetchQueue(stateFilter).then((result) => {
+      if (!active || request !== queueRequest.current) return;
+      setLoading(false);
+      setProblem(null);
       if (result.ok) {
         setItems(result.items);
         setCursor(result.nextCursor);
@@ -123,13 +129,20 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
     return () => {
       active = false;
     };
-  }, [isAuthenticated, fetchQueue]);
+  }, [isAuthenticated, fetchQueue, stateFilter]);
 
   function switchFilter(nextFilter: StateFilter) {
+    if (nextFilter === stateFilter) {
+      void loadQueue(nextFilter);
+      return;
+    }
+    setItems([]);
+    setCursor(null);
+    setProblem(null);
+    setLoading(true);
     setStateFilter(nextFilter);
     setStatusMessage("");
     setValidationError("");
-    void loadQueue(nextFilter);
   }
 
   async function handleClaim(item: ReviewItem) {
@@ -298,7 +311,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
           <button
             type="button"
             className="btn-secondary"
-            disabled={loading}
+            disabled={loading || !!claimingId || submittingDecision}
             onClick={() => void loadQueue(stateFilter)}
           >
             {loading ? "Refreshing…" : "Refresh"}
@@ -318,6 +331,8 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
               key={key}
               type="button"
               className={`pill-btn${stateFilter === key ? " is-active" : ""}`}
+              disabled={!!claimingId || submittingDecision}
+              aria-pressed={stateFilter === key}
               onClick={() => switchFilter(key)}
             >
               {label}
@@ -417,16 +432,16 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
 
       <section className="panel">
         <div className="panel-header">
-          <h2>Queue Items ({items.length})</h2>
+          <h2>Queue Items{!loading && !problem && ` (${items.length})`}</h2>
           <span className="muted-line">Signed in as: {session?.username}</span>
         </div>
 
         {items.length === 0 ? (
-          <p className="hint-box">
-            {loading ? "Loading manual review queue…" : "No manual review items match the selected state."}
+          <p className="hint-box" role="status">
+            {loading ? "Loading manual review queue…" : problem ? "Queue unavailable. Select Refresh to try again." : "No manual review items match the selected state."}
           </p>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" role="region" aria-label="Manual review items" tabIndex={0}>
             <table className="data-table">
               <thead>
                 <tr>

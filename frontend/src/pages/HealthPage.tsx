@@ -1,100 +1,103 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { ProblemDetails } from "../components/ProblemDetails";
 import { readProblem, type ProblemDetailsBody } from "../api/problem";
+import type { components } from "../api/schema";
 
-// Read the backend address from the Vite environment configuration.
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8084";
+type Probe = "health" | "ready";
+type Result = {
+  ms: number;
+  status?: number;
+  data?: components["schemas"]["Health" | "Ready"];
+  problem?: ProblemDetailsBody;
+  error?: string;
+};
 
-type HealthResponse = { status: string; service: string };
-type State =
-  | { kind: "loading" }
-  | { kind: "ok"; data: HealthResponse; httpStatus: number; ms: number }
-  | { kind: "problem"; problem: ProblemDetailsBody }
-  | { kind: "error"; message: string };
-
-async function fetchHealthState(): Promise<State> {
-  const started = performance.now();
+async function check(probe: Probe, signal: AbortSignal): Promise<Result> {
+  const start = performance.now();
+  const elapsed = () => Math.round(performance.now() - start);
+  let status: number | undefined;
   try {
-    const res = await fetch(`${API_BASE_URL}/health`, {
-      headers: { Accept: "application/json" },
+    const response = await fetch(`${API_BASE_URL}/${probe}`, {
+      signal, cache: "no-store", headers: { Accept: "application/json, application/problem+json" },
     });
-    if (!res.ok) {
-      const problem = await readProblem(res);
-      if (problem) {
-        return { kind: "problem", problem };
-      }
-      throw new Error(`HTTP ${res.status}`);
+    status = response.status;
+    if (!response.ok) {
+      const problem = await readProblem(response);
+      if (problem) return { status, ms: elapsed(), problem };
+      throw new Error(`HTTP ${status}`);
     }
-    const data = (await res.json()) as HealthResponse;
-    return {
-      kind: "ok",
-      data,
-      httpStatus: res.status,
-      ms: Math.round(performance.now() - started),
-    };
+    const data = await response.json();
+    const valid = probe === "health" ? data?.status === "UP"
+      : data?.status === "READY" && data.database === "CONNECTED";
+    if (!valid || typeof data.service !== "string") throw new Error("Unexpected response");
+    return { status, ms: elapsed(), data };
   } catch (err) {
-    return {
-      kind: "error",
-      message:
-        err instanceof Error
-          ? err.message
-          : "Unknown error (is the backend running and CORS configured?)",
-    };
+    return { status, ms: elapsed(), error: signal.aborted ? "Request timed out"
+      : err instanceof Error ? err.message : "Request failed" };
   }
 }
 
+function ProbeDetails({ probe, result }: { probe: Probe; result?: Result }) {
+  const live = probe === "health";
+  return (
+    <section aria-busy={!result} aria-label={live ? "Liveness" : "Readiness"}>
+      <div className="row">
+        <strong>{live ? "Liveness" : "Readiness"}</strong>
+        <code>GET {API_BASE_URL}/{probe}</code>
+      </div>
+      {!result ? <p className="badge wait">Checking…</p> : <>
+        {result.data && <p className="badge ok">{live ? "Backend is available ✔" : "Database connected ✔"}</p>}
+        {live && result.problem && <ProblemDetails problem={result.problem} />}
+        {live && result.error && <p className="badge err">Error: {result.error}</p>}
+        {!live && !result.data && <p className="badge err">
+          {result.status === 503 ? "Service not ready" : "Readiness unknown"}
+          {result.problem?.correlation_id && ` · ID: ${result.problem.correlation_id}`}
+        </p>}
+        <div className="row"><span>HTTP status</span><code>{result.status ?? "No response"}</code></div>
+        <div className="row"><span>Response time</span><code>{result.ms} ms</code></div>
+        {live && result.data && <pre tabIndex={0} role="region" aria-label="Liveness response">{JSON.stringify(result.data, null, 2)}</pre>}
+      </>}
+    </section>
+  );
+}
+
 export function HealthPage() {
-  const [state, setState] = useState<State>({ kind: "loading" });
-
-  const check = useCallback(async () => {
-    setState({ kind: "loading" });
-    setState(await fetchHealthState());
-  }, []);
-
+  const [round, setRound] = useState(0);
+  const [results, setResults] = useState<Partial<Record<Probe, Result>>>({});
+  const [checked, setChecked] = useState("");
   useEffect(() => {
     let active = true;
-    void fetchHealthState().then((next) => {
-      if (active) setState(next);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 10000);
+    const run = async (probe: Probe) => {
+      const result = await check(probe, controller.signal);
+      if (active) setResults(prev => ({ ...prev, [probe]: result }));
+    };
+    void Promise.all([run("health"), run("ready")]).then(() => {
+      clearTimeout(timer);
+      if (active) setChecked(new Date().toLocaleTimeString("en-GB"));
     });
     return () => {
       active = false;
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, []);
+  }, [round]);
 
+  const healthy = results.health?.data && results.ready?.data;
   return (
-    <main className="card" dir="ltr">
+    <main className="card health-card" dir="ltr">
       <h1>LabBank · S4-RSK</h1>
-      <p className="sub">Risk and fraud service — backend health</p>
-
-      <div className="row">
-        <span>Address</span>
-        <code dir="ltr">GET {API_BASE_URL}/health</code>
-      </div>
-
-      {state.kind === "loading" && <p className="badge wait">Checking…</p>}
-
-      {state.kind === "ok" && (
-        <>
-          <p className="badge ok">Backend is available ✔</p>
-          <div className="row">
-            <span>HTTP status</span>
-            <code dir="ltr">{state.httpStatus}</code>
-          </div>
-          <div className="row">
-            <span>Response time</span>
-            <code dir="ltr">{state.ms} ms</code>
-          </div>
-          <pre dir="ltr">{JSON.stringify(state.data, null, 2)}</pre>
-        </>
-      )}
-
-      {state.kind === "problem" && <ProblemDetails problem={state.problem} />}
-
-      {state.kind === "error" && (
-        <p className="badge err">Error: {state.message}</p>
-      )}
-
-      <button type="button" onClick={() => void check()}>Check again</button>
+      <p className="sub" role="status">{!checked ? "Checking service…" :
+        `${healthy ? "All checks passed" : "Some checks failed"} · Last checked: ${checked}`}</p>
+      <ProbeDetails probe="health" result={results.health} />
+      <ProbeDetails probe="ready" result={results.ready} />
+      <button type="button" disabled={!checked} onClick={() => {
+        setChecked("");
+        setResults({});
+        setRound(n => n + 1);
+      }}>Check again</button>
     </main>
   );
 }

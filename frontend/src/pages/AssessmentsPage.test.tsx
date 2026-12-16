@@ -45,21 +45,58 @@ describe("AssessmentsPage (Session 10 SubmitOnce)", () => {
 
     renderWithAuth(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Network error. Press the button again: the same request will be sent, not a new one.",
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
-    expect(await screen.findByText(sampleDecision.decision_id)).toBeInTheDocument();
+    const clock = vi.spyOn(Date.prototype, "toISOString").mockReturnValue("2026-01-01T12:00:00.000Z");
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "Network error. Press the button again: the same request will be sent, not a new one.",
+      );
+      clock.mockReturnValue("2026-01-01T12:01:00.000Z");
+      fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
+      expect(await screen.findByText(sampleDecision.decision_id)).toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
 
     expect(api.POST).toHaveBeenCalledTimes(2);
-    const firstOpts = vi.mocked(api.POST).mock.calls[0]?.[1] as { headers?: Record<string, string> } | undefined;
-    const secondOpts = vi.mocked(api.POST).mock.calls[1]?.[1] as { headers?: Record<string, string> } | undefined;
+    type RequestOptions = { headers?: Record<string, string>; body: unknown };
+    const firstOpts = vi.mocked(api.POST).mock.calls[0]?.[1] as RequestOptions | undefined;
+    const secondOpts = vi.mocked(api.POST).mock.calls[1]?.[1] as RequestOptions | undefined;
     const firstKey = firstOpts?.headers?.["Idempotency-Key"];
     const secondKey = secondOpts?.headers?.["Idempotency-Key"];
     expect(firstKey).toBeTruthy();
     expect(firstKey).toBe(secondKey);
+    const firstBody = firstOpts?.body;
+    expect(firstBody).toHaveProperty("occurred_at", expect.any(String));
+    expect(secondOpts?.body).toEqual(firstBody);
+  });
+
+  it("locks the submitted fields until the decision arrives", async () => {
+    vi.mocked(api.POST).mockResolvedValueOnce({
+      data: sampleDecision, response: new Response(null, { status: 201 }),
+    } as never);
+    renderWithAuth(true);
+    const form = screen.getByRole("form", { name: "Transfer assessment" });
+    const fields = form.querySelectorAll("input, select");
+    expect(fields.length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
+    expect(form).toHaveAttribute("aria-busy", "true");
+    fields.forEach(field => expect(field).toBeDisabled());
+    const region = await screen.findByRole("region", { name: "Recent decisions" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(form).toHaveAttribute("aria-busy", "false");
+    fields.forEach(field => expect(field).toBeEnabled());
+  });
+
+  it("explains the required account without replacing the 403 details", async () => {
+    vi.mocked(api.POST).mockResolvedValueOnce({
+      error: { title: "Forbidden", status: 403, code: "FORBIDDEN", correlation_id: "cid-403" },
+      response: new Response(null, { status: 403 }),
+    } as never);
+    renderWithAuth(true);
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
+    expect(await screen.findByText(/requires an active payment_service account/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("cid-403");
   });
 
   it("displays readable RFC 9457 detail message on 409 CONFLICT", async () => {

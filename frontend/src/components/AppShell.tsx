@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useAuth } from "../auth/authContext";
 
 type ThemeMode = "light" | "dark";
@@ -15,6 +15,7 @@ const NAV_ITEMS: NavItem[] = [
   { path: "/dashboard", label: "Risk Dashboard", tag: "US-03", section: "Operations" },
   { path: "/reviews", label: "Manual Review Queue", tag: "US-04", section: "Operations" },
   { path: "/history", label: "Decision History", tag: "US-06", section: "Operations" },
+  { path: "/deliveries", label: "Decision Deliveries", tag: "US-07", section: "Operations" },
   { path: "/explanations", label: "Decision Reasons", tag: "US-08", section: "Operations" },
   { path: "/rules", label: "Risk Rules", tag: "US-02", section: "Governance" },
   { path: "/blocklist", label: "Blocklist (IBAN)", tag: "US-05", section: "Governance" },
@@ -43,6 +44,26 @@ export function AppShell({ currentPath, onNavigate, children }: AppShellProps) {
   const [theme, setTheme] = useState<ThemeMode>(detectInitialTheme);
   const activeItem = NAV_ITEMS.find((item) => item.path === currentPath);
 
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const previousPath = useRef(currentPath);
+  const title = currentPath === "/login" ? "Sign In" : (activeItem?.label ?? "Page not found");
+
+  useEffect(() => {
+    document.title = `${title} · LabBank RSK`;
+    if (previousPath.current !== currentPath) {
+      previousPath.current = currentPath;
+      content.current?.focus();
+    }
+  }, [currentPath, title]);
+
+  useEffect(() => {
+    const close = () => setMenuOpen(false);
+    window.addEventListener("popstate", close);
+    return () => window.removeEventListener("popstate", close);
+  }, []);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
@@ -52,12 +73,22 @@ export function AppShell({ currentPath, onNavigate, children }: AppShellProps) {
       return;
     }
     event.preventDefault();
+    setMenuOpen(false);
+    if (currentPath === path) content.current?.focus();
     onNavigate(path);
   }
 
   return (
     <div className="console-layout" dir="ltr">
-      <aside className="console-sidebar" aria-label="Primary navigation">
+      <a className="console-skip" href="#console-content">Skip to content</a>
+      <aside className="console-sidebar" aria-label="Primary navigation"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && menuOpen) {
+            setMenuOpen(false);
+            menuButton.current?.focus();
+          }
+        }}
+      >
         <div className="brand-block">
           <div className="brand-mark" aria-hidden="true">S4</div>
           <div>
@@ -66,7 +97,12 @@ export function AppShell({ currentPath, onNavigate, children }: AppShellProps) {
           </div>
         </div>
 
-        <nav className="sidebar-nav">
+        <button type="button" ref={menuButton} className="console-menu-toggle"
+          aria-expanded={menuOpen} aria-controls="console-nav"
+          onClick={() => setMenuOpen((open) => !open)}>
+          {menuOpen ? "Close menu" : "Menu"}
+        </button>
+        <nav id="console-nav" aria-label="Primary" className={`sidebar-nav${menuOpen ? " is-open" : ""}`}>
           {SECTIONS.map((section) => (
             <div className="nav-section" key={section}>
               <div className="nav-section-title">{section}</div>
@@ -100,7 +136,7 @@ export function AppShell({ currentPath, onNavigate, children }: AppShellProps) {
           <div>
             <div className="topbar-eyebrow">LabBank · S4-RSK</div>
             <div className="topbar-title">
-              {currentPath === "/login" ? "Sign In" : (activeItem?.label ?? "Console")}
+              {title}
             </div>
           </div>
 
@@ -136,7 +172,10 @@ export function AppShell({ currentPath, onNavigate, children }: AppShellProps) {
               <button
                 type="button"
                 className="btn-primary"
-                onClick={() => onNavigate("/login")}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onNavigate("/login");
+                }}
               >
                 Sign in
               </button>
@@ -144,7 +183,7 @@ export function AppShell({ currentPath, onNavigate, children }: AppShellProps) {
           </div>
         </header>
 
-        <div className="console-content">{children}</div>
+        <div id="console-content" tabIndex={-1} ref={content} className="console-content">{children}</div>
       </div>
     </div>
   );

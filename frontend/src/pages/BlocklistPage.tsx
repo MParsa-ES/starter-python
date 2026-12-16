@@ -31,10 +31,13 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
   const [filter, setFilter] = useState<ActiveFilter>("all");
   const [items, setItems] = useState<BlockedItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [listFailed, setListFailed] = useState(false);
+  const listRequest = useRef(0);
   const [submitting, setSubmitting] = useState(false);
   const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
 
+  const writing = submitting || deactivatingId !== null;
   const [iban, setIban] = useState("");
   const [reason, setReason] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
@@ -89,9 +92,12 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
   const loadList = useCallback(
     async (targetFilter: ActiveFilter, next?: string) => {
       setProblem(null);
+      const request = ++listRequest.current;
       setLoading(true);
       try {
         const result = await fetchList(targetFilter, next);
+        if (request !== listRequest.current) return;
+        setListFailed(!result.ok);
         if (!result.ok) {
           setProblem(result.problem);
           return;
@@ -99,7 +105,7 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
         setItems((prev) => (next ? [...prev, ...result.items] : result.items));
         setCursor(result.nextCursor);
       } finally {
-        setLoading(false);
+        if (request === listRequest.current) setLoading(false);
       }
     },
     [fetchList],
@@ -108,8 +114,11 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
   useEffect(() => {
     if (!isAuthenticated) return;
     let active = true;
+    const request = ++listRequest.current;
     void fetchList("all").then((result) => {
-      if (!active) return;
+      if (!active || request !== listRequest.current) return;
+      setLoading(false);
+      setListFailed(!result.ok);
       if (result.ok) {
         setItems(result.items);
         setCursor(result.nextCursor);
@@ -229,6 +238,10 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
   }
 
   function switchFilter(nextFilter: ActiveFilter) {
+    if (nextFilter !== filter) {
+      setItems([]);
+      setCursor(null);
+    }
     setFilter(nextFilter);
     setStatusMessage("");
     void loadList(nextFilter);
@@ -263,7 +276,7 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
           <button
             type="button"
             className="btn-secondary"
-            disabled={loading}
+            disabled={loading || writing}
             onClick={() => void loadList(filter)}
           >
             {loading ? "Refreshing…" : "Refresh"}
@@ -279,6 +292,7 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
               required
               maxLength={26}
               placeholder="IR760990000000100324200001"
+              disabled={writing}
               value={iban}
               onChange={(event) => setIban(event.target.value)}
             />
@@ -290,12 +304,13 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
               required
               maxLength={255}
               placeholder="e.g. Confirmed fraud destination"
+              disabled={writing}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
             />
           </label>
           <div className="filter-submit">
-            <button type="submit" className="btn-primary" disabled={submitting}>
+            <button type="submit" className="btn-primary" disabled={writing || loading}>
               {submitting ? "Blocking…" : "Block IBAN"}
             </button>
           </div>
@@ -329,6 +344,8 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
                 key={key}
                 type="button"
                 className={`pill-btn${filter === key ? " is-active" : ""}`}
+                aria-pressed={filter === key}
+                disabled={writing}
                 onClick={() => switchFilter(key)}
               >
                 {label}
@@ -338,11 +355,13 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
         </div>
 
         {items.length === 0 ? (
-          <p className="hint-box">
-            {loading ? "Loading blocked identifiers…" : "No blocked identifiers match the current filter."}
+          <p className="hint-box" aria-live="polite">
+            {loading ? "Loading blocked identifiers…" : listFailed
+              ? "Registry unavailable. Select Refresh to try again."
+              : "No blocked identifiers match the current filter."}
           </p>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" role="region" aria-label="Blocked identifiers" tabIndex={0}>
             <table className="data-table">
               <thead>
                 <tr>
@@ -378,7 +397,7 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
                         <button
                           type="button"
                           className="btn-danger-outline"
-                          disabled={deactivatingId === entry.id}
+                          disabled={loading || writing}
                           onClick={() => void handleDeactivate(entry)}
                         >
                           {deactivatingId === entry.id ? "Deactivating…" : "Deactivate"}
@@ -399,7 +418,7 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
             <button
               type="button"
               className="btn-secondary"
-              disabled={loading}
+              disabled={loading || writing}
               onClick={() => void loadList(filter, cursor)}
             >
               Load more

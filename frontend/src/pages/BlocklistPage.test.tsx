@@ -46,6 +46,35 @@ function renderWithAuth(authenticated: boolean, onNavigate = vi.fn()) {
 describe("BlocklistPage (US-05)", () => {
   beforeEach(() => vi.resetAllMocks());
 
+  it("distinguishes a failed registry load from an empty result and retries", async () => {
+    vi.mocked(api.GET).mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({
+      data: { items: [], next_cursor: null }, response: new Response(null),
+    } as never);
+    renderWithAuth(true);
+    expect(screen.getByText(/Loading blocked identifiers/)).toBeInTheDocument();
+    expect(await screen.findByText(/Registry unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText(/No blocked identifiers/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText(/No blocked identifiers/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("clears previous rows and cursor immediately on a filter change", async () => {
+    vi.mocked(api.GET).mockResolvedValueOnce({
+      data: { items: [sampleEntry], next_cursor: "old" }, response: new Response(null),
+    } as never).mockResolvedValueOnce({
+      data: { items: [], next_cursor: null }, response: new Response(null),
+    } as never);
+    renderWithAuth(true);
+    await screen.findByText(VALID_IBAN);
+    const filter = screen.getByRole("button", { name: "Deactivated" });
+    fireEvent.click(filter);
+    expect(filter).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText(VALID_IBAN)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Load more/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(/No blocked identifiers/)).toBeInTheDocument();
+  });
+
   it("prompts unauthenticated visitors to sign in", () => {
     const onNavigate = vi.fn();
     renderWithAuth(false, onNavigate);

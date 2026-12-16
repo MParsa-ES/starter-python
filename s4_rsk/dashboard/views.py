@@ -1,8 +1,10 @@
 from drf_spectacular.utils import extend_schema
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from common.permissions import IsRiskManager
+from common.serializers import ProblemSerializer
 from dashboard import services
 from dashboard.serializers import StatisticsQuerySerializer, StatisticsResponseSerializer
 
@@ -10,13 +12,17 @@ from dashboard.serializers import StatisticsQuerySerializer, StatisticsResponseS
 class RiskStatisticsView(APIView):
     """GET /api/v1/risk-statistics?start=...&end=... (US-03A)."""
 
-    # TODO(ADR-005): restrict to the risk-manager role once authentication exists.
-    permission_classes = [AllowAny]
+    permission_classes = (IsAuthenticated, IsRiskManager)
 
     @extend_schema(
         operation_id="get_risk_statistics",
         parameters=[StatisticsQuerySerializer],
-        responses=StatisticsResponseSerializer,
+        responses={
+            200: StatisticsResponseSerializer,
+            400: ProblemSerializer,
+            401: ProblemSerializer,
+            403: ProblemSerializer,
+        },
     )
     def get(self, request):
         query = StatisticsQuerySerializer(data=request.query_params)
