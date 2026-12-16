@@ -42,7 +42,7 @@ function ConsoleRoutes() {
   const navigate = useCallback((nextPath: string) => {
     const target = new URL(nextPath, window.location.origin);
     const normalized = normalizePath(target.pathname);
-    if (normalized + target.search !== normalizePath(window.location.pathname) + window.location.search) {
+    if (normalized !== normalizePath(window.location.pathname) || (target.search && target.search !== window.location.search)) {
       window.history.pushState(null, "", normalized + target.search);
     }
     setPath(normalized);
