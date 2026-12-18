@@ -62,6 +62,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "common.middleware.CorrelationIdMiddleware",  # GEN-08: Must be first
+    "common.metrics.RedMetricsMiddleware",  # Session 11: Prometheus RED metrics
     "corsheaders.middleware.CorsMiddleware",  # must be before CommonMiddleware
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",

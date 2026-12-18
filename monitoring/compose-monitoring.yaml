@@ -1,0 +1,42 @@
+# Session 11: add these blocks to your team's compose.yaml (under "services:").
+# Copy the whole monitoring/ folder and the perf/ folder of this pack into the root of your repo first.
+#
+# 1. Fixed resources for the service and its database, so every run is comparable.
+#    Add the two lines "cpus" and "mem_limit" to YOUR service and to YOUR database service:
+#
+#      ledger:                 # <- your service name
+#        ...
+#        cpus: "2"
+#        mem_limit: 1g
+#      db:
+#        ...
+#        cpus: "2"
+#        mem_limit: 1g
+#        command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+#
+# 2. Prometheus, Grafana and k6 (k6 only starts with "docker compose run", see perf/README in the pack).
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+
+  k6:
+    image: grafana/k6:0.54.0
+    profiles: ["perf"]           # not started by "docker compose up"
+    working_dir: /perf
+    volumes:
+      - ./perf:/perf

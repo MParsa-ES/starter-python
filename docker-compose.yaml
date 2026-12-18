@@ -15,6 +15,9 @@ services:
     image: postgres:16-alpine
     container_name: s4-rsk-db
     restart: unless-stopped
+    cpus: "2"
+    mem_limit: 1g
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
     env_file:
       - s4_rsk/.env
     ports:
@@ -31,6 +34,10 @@ services:
     build: .
     container_name: s4-rsk
     restart: unless-stopped
+    cpus: "2"
+    mem_limit: 1g
+    cap_add:
+      - SYS_PTRACE
     env_file:
       - s4_rsk/.env
     volumes:
@@ -40,6 +47,7 @@ services:
       POSTGRES_PORT: 5432
       PORT: 8084
       INSTANCE_NAME: s4-rsk-1
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus_multiproc
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/%2F}
     ports:
       - "8084:8084"
@@ -65,6 +73,7 @@ services:
       POSTGRES_PORT: 5432
       PORT: 8084
       INSTANCE_NAME: s4-rsk-2
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus_multiproc
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/%2F}
     ports:
       - "9084:8084"
@@ -155,6 +164,34 @@ services:
     depends_on:
       s4-rsk:
         condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+  k6:
+    image: grafana/k6:0.54.0
+    profiles: ["perf"]
+    working_dir: /perf
+    volumes:
+      - ./perf:/perf
 
 volumes:
   s4_rsk_pgdata:
