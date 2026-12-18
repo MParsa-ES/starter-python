@@ -10,13 +10,19 @@ See [API testing](reports/us-02-api-testing.md) and the [test matrix](test-matri
 
 ## RSK-31 progress
 
-Daily limits are calculated from posted ledger events. Concurrent assessments
-can observe the same posted history before either transfer is posted, so this
-does not guarantee a strict cap on simultaneous approvals. Enforcing that cap
-requires an agreed reservation and release protocol with S3/S2; treating every
-assessment as a completed debit would incorrectly count rejected, abandoned or
-retried transfers. Until that integration exists, the strict concurrency
-acceptance criterion for US-02D remains open.
+Daily limits include posted ledger events and quota reservations keyed by S3
+transaction ID. A database lock serializes assessments and manual approvals for
+the same account. The quota worker polls S3 every 60 seconds by default: SETTLED
+converts a reservation to daily consumption; FAILED and RISK_REJECTED release it.
+Unknown statuses, HOLD_FAILED, REVERSED, timeouts and invalid responses preserve
+the reservation. Pending reservations remain counted across days. Ledger events
+with the same reference ID are not counted twice.
+
+The polling interval, treatment of unresolved reservations and REVERSED, and
+service-to-service authentication still require team agreement. Set
+`S3_PAY_BASE_URL` for the deployed S3 service and, if agreed, supply
+`S3_PAY_STATUS_TOKEN`. Reliable historical ledger ingestion remains necessary
+for transfers that did not pass through the reservation mechanism.
 
 - Optional `max_daily_amount` and `max_daily_count` must be positive signed 64-bit integers; a configured `decision` must be `REVIEW` or `REJECT`.
 - When an enabled daily limit cannot be evaluated because no ledger client is configured, the engine returns `REVIEW` with `LEDGER_UNAVAILABLE` instead of silently approving it. The existing assessment API exposes the reason and rule snapshot to consumers.

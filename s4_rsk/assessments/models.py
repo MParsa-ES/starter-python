@@ -302,6 +302,7 @@ class VelocityLedgerEntry(models.Model):
     """Posted ledger entry facts used to calculate daily velocity by occurred_at."""
 
     entry_id = models.UUIDField(primary_key=True)
+    reference_id = models.UUIDField(null=True, db_index=True)
     entry_type = models.CharField(max_length=64)
     occurred_at = models.DateTimeField(db_index=True)
     reverses_entry_id = models.UUIDField(null=True, blank=True, db_index=True)
@@ -328,3 +329,22 @@ class VelocityDebitLine(models.Model):
                 name="chk_rsk_velocity_debit_amount_positive",
             ),
         ]
+
+
+class DailyQuotaLock(models.Model):
+    account_id = models.UUIDField(primary_key=True)
+
+
+class DailyQuotaReservation(models.Model):
+    class State(models.TextChoices):
+        RESERVED = "RESERVED"
+        SETTLED = "SETTLED"
+        RELEASED = "RELEASED"
+
+    transaction_id = models.UUIDField(primary_key=True)
+    account_id = models.UUIDField(db_index=True)
+    business_day = models.DateField(db_index=True)
+    amount = models.PositiveBigIntegerField()
+    state = models.CharField(max_length=10, choices=State.choices, default=State.RESERVED)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)

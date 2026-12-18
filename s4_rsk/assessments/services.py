@@ -15,7 +15,7 @@ from assessments.engine import (
     EvaluationContext,
     evaluate_rules,
 )
-from assessments.ledger_events import daily_velocity_for_account, velocity_data_is_complete
+from assessments.ledger_events import velocity_data_is_complete
 from assessments.models import (
     DecisionEvent,
     DecisionReason,
@@ -23,6 +23,7 @@ from assessments.models import (
     EventType,
     RiskAssessment,
 )
+from assessments.quota import lock_account, quota_totals, reserve_quota
 from common.concurrency import SQLSTATE_UNIQUE_VIOLATION, pg_constraint_name, pg_sqlstate, with_db_retry
 from common.exceptions import LabBankAPIException
 from common.middleware import get_correlation_id
@@ -139,15 +140,12 @@ def evaluate_and_persist_assessment(
 
     def _persist() -> RiskAssessment:
         with transaction.atomic():
-            tehran_now = evaluated_at.astimezone(settings.BUSINESS_TIMEZONE)
-            tehran_day_start = tehran_now.replace(hour=0, minute=0, second=0, microsecond=0)
-            velocity_since = tehran_day_start.astimezone(UTC)
+            lock_account(source_account_id)
+            evaluated_at = timezone.now()
             velocity_complete = velocity_data_is_complete(now=evaluated_at)
             velocity_count, velocity_amount = (0, 0)
             if velocity_complete:
-                velocity_count, velocity_amount = daily_velocity_for_account(
-                    source_account_id, since=velocity_since, until=evaluated_at
-                )
+                velocity_count, velocity_amount = quota_totals(source_account_id, evaluated_at)
 
             ctx = EvaluationContext(
                 transaction_id=transaction_id,
@@ -165,7 +163,6 @@ def evaluate_and_persist_assessment(
             active_rules = list_active_rules(as_of=evaluated_at)
             result = evaluate_rules(ctx, active_rules)
             primary = result.primary_reason
-
             try:
                 assessment = RiskAssessment.objects.create(
                     transaction_id=transaction_id,
@@ -193,6 +190,10 @@ def evaluate_and_persist_assessment(
                         type_slug="conflict",
                     ) from exc
                 raise
+
+            if result.decision == DecisionType.APPROVE:
+                reserve_quota(transaction_id=transaction_id, account_id=source_account_id,
+                              amount=amount, now=evaluated_at)
 
             DecisionReason.objects.bulk_create(
                 [

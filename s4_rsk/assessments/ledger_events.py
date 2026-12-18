@@ -83,7 +83,7 @@ def _validate_event(envelope):
     aggregate_id = _uuid(envelope.get("aggregate_id"), "aggregate_id")
     if aggregate_id != entry_id:
         raise InvalidLedgerEvent("aggregate_id must equal data.entry_id")
-    _uuid(data.get("reference_id"), "data.reference_id")
+    reference_id = _uuid(data.get("reference_id"), "data.reference_id")
     entry_number = data.get("entry_number")
     if (
         isinstance(entry_number, bool)
@@ -118,6 +118,7 @@ def _validate_event(envelope):
     return {
         "event_id": event_id,
         "entry_id": entry_id,
+        "reference_id": reference_id,
         "entry_type": entry_type,
         "occurred_at": occurred_at,
         "reverses_entry_id": reverses_entry_id,
@@ -164,13 +165,14 @@ def _insert_velocity_entry(parsed: dict) -> bool:
         cursor.execute(
             """
             INSERT INTO rsk_velocity_ledger_entries
-                (entry_id, entry_type, occurred_at, reverses_entry_id, counts_toward_velocity)
-            VALUES (%s, %s, %s, %s, %s)
+                (entry_id, reference_id, entry_type, occurred_at, reverses_entry_id, counts_toward_velocity)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (entry_id) DO NOTHING
             RETURNING entry_id
             """,
             [
                 parsed["entry_id"],
+                parsed["reference_id"],
                 parsed["entry_type"],
                 parsed["occurred_at"],
                 parsed["reverses_entry_id"],
@@ -186,6 +188,10 @@ def process_entry_posted(envelope):
 
     def _ingest() -> bool:
         with transaction.atomic():
+            from assessments.quota import lock_account
+
+            for account_id in sorted({account for _, account, _ in parsed["debits"]}, key=str):
+                lock_account(account_id)
             now = timezone.now()
             _ensure_consumer_state_initialized(now)
 
