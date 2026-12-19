@@ -194,7 +194,7 @@ def evaluate_and_persist_assessment(
                     ) from exc
                 raise
 
-            DecisionReason.objects.bulk_create(
+            reasons = DecisionReason.objects.bulk_create(
                 [
                     DecisionReason(
                         assessment=assessment,
@@ -222,9 +222,10 @@ def evaluate_and_persist_assessment(
             if result.decision == DecisionType.REVIEW:
                 enqueue_review_item(assessment=assessment)
 
-            return RiskAssessment.objects.prefetch_related("reasons").get(
-                decision_id=assessment.decision_id
-            )
+            # Reuse instances created in this transaction instead of re-reading them
+            # with an extra RiskAssessment SELECT + DecisionReason prefetch SELECT.
+            assessment._prefetched_objects_cache = {"reasons": reasons}
+            return assessment
 
     if transaction.get_connection().in_atomic_block:
         return _persist()

@@ -1,0 +1,16 @@
+{
+  "name": "after-r200",
+  "time": "2026-12-19T13:00:50.667Z",
+  "offered_rps": 200,
+  "duration_s": 180,
+  "p50_ms": 44.5,
+  "p95_ms": 795.8,
+  "p99_ms": 916.7,
+  "max_ms": 964.1,
+  "throughput_rps": 200,
+  "error_rate": 0,
+  "dropped_iterations": 0,
+  "nfr_p95_ms": 200,
+  "thresholds_ok": false,
+  "nfr_met": false
+}

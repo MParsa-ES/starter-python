@@ -1,0 +1,5 @@
+services:
+  s4-rsk:
+    environment:
+      S2_LDG_BASE_URL: ""
+      NEIGHBOR_BASE_URL: ""

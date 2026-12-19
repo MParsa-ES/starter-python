@@ -1,0 +1,16 @@
+{
+  "name": "baseline-no-s2",
+  "time": "2026-12-19T10:25:08.036Z",
+  "offered_rps": 50,
+  "duration_s": 180,
+  "p50_ms": 12.9,
+  "p95_ms": 16.6,
+  "p99_ms": 19.3,
+  "max_ms": 40.5,
+  "throughput_rps": 50,
+  "error_rate": 0,
+  "dropped_iterations": 0,
+  "nfr_p95_ms": 200,
+  "thresholds_ok": true,
+  "nfr_met": true
+}
