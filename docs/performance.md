@@ -44,16 +44,64 @@
 
 ## ۴. شواهد
 
-- Profile (ابزار و حالت: CPU یا Wall-clock): `docs/perf/profile-before.svg`. پهن‌ترین بلوک مال کد خودمان:
-- EXPLAIN (ANALYZE, BUFFERS) مهم‌ترین پرس‌وجو، پیش از تغییر:
+- **Profile (ابزار و حالت: Wall-clock، `py-spy record --idle --subprocesses --duration 30 --pid 1`):** `docs/perf/profile-before.svg` (`14,995` نمونه، `0` خطا؛ سه Worker همگام Gunicorn مجموعاً `8,997` نمونه یعنی `60.0%` کل را داشتند).
+  - پهن‌ترین بلوک متعلق به کد خودمان **`assess_ledger_history` (`integrations/ledger_client.py:190`)** با `8,691` نمونه (**`96.6%` زمان سه Worker** / `58.0%` کل SVG) است:
+    - `socket.getaddrinfo` از طریق `LedgerClient.recent_debits` (`line 140`): `5,632` نمونه (`62.6%` زمان Workerها / `37.6%` کل) — انتظار روی DNS ناموفق برای `s2-ldg` در سه تلاش.
+    - `time.sleep` برای backoff بین retryها در `LedgerClient.recent_debits` (`line 159`): `2,891` نمونه (`32.1%` زمان Workerها / `19.3%` کل).
+    - ساخت مجدد `httpx.Client` و `ssl.create_default_context()` در `LedgerClient.recent_debits` (`line 133`): `116` نمونه (`1.3%` زمان Workerها / `0.8%` کل).
+  - کل مسیر ذخیره‌سازی پایگاه‌داده (`with_db_retry` در `common/concurrency.py:67`) تنها `215` نمونه (**`2.4%` زمان Workerها** / `1.4%` کل) مصرف کرده است.
+- **وضعیت هم‌زمان پایگاه‌داده (`pg_stat_activity`):** `6` اتصال `idle` (`ClientRead`) و تنها `1` اتصال `active` حین بار `50 req/s` — PostgreSQL عملاً بیکار بود.
+- **تأیید محیط و نتایج ثبت‌شده:** متغیر `S2_LDG_BASE_URL=http://s2-ldg:8082` از `s4_rsk/.env` وارد Container شده بود در حالی که هیچ Containerای برای `s2-ldg` در `docker-compose.yaml` اجرا نیست؛ در جدول `rsk_decision_reasons` مقدار `LEDGER_UNAVAILABLE` برابر `14,983` ردیف (و `DAILY_VELOCITY_LIMIT_EXCEEDED` برابر `1,025` ردیف) بود، که باعث تبدیل همهٔ درخواست‌ها به `REVIEW` و اجرای یک `INSERT INTO rsk_manual_review_items` اضافه در هر درخواست شد.
+- **EXPLAIN (ANALYZE, BUFFERS) مهم‌ترین پرس‌وجو، پیش از تغییر:**
+  - در بازه‌ی امروز (۱۹ دسامبر، پس از گذشتن نیمه‌شب از زمان اجرای `seed.sql` در ۱۸ دسامبر)، `today_tehran_rows = 0` بود و اجرای سوم تنها `0.064 ms` (`shared hit=3`) زمان برد.
+  - بنابراین برای بررسی واقعی روی داده‌ی پر، همان پرس‌وجو سه بار روی بازه‌ی تهران ۱۸ دسامبر (`22,088` ردیف) اجرا شد؛ اجرای اول سرد (`read=322`) برابر `1365.196 ms` و اجرای دوم گرم `0.516 ms` بود. خروجی اجرای سوم (گرم):
 
-- pg_stat_statements، پنج پرس‌وجو با بیشترین زمان کل:
+```text
+Aggregate  (cost=803.99..804.00 rows=1 width=40) (actual time=0.282..0.283 rows=1 loops=1)
+  Buffers: shared hit=506
+  ->  Sort  (cost=803.97..803.98 rows=1 width=24) (actual time=0.279..0.279 rows=2 loops=1)
+        Sort Key: d.entry_id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=506
+        ->  Nested Loop  (cost=10.06..803.96 rows=1 width=24) (actual time=0.047..0.271 rows=2 loops=1)
+              Buffers: shared hit=506
+              ->  Bitmap Heap Scan on rsk_velocity_debit_lines d  (cost=9.63..381.59 rows=50 width=24) (actual time=0.038..0.091 rows=100 loops=1)
+                    Recheck Cond: (account_id = '00000000-0000-7000-8000-000000000042'::uuid)
+                    Filter: (NOT (hashed SubPlan 1))
+                    Heap Blocks: exact=100
+                    Buffers: shared hit=106
+                    ->  Bitmap Index Scan on rsk_velocity_debit_lines_account_id_c3791bd7  (cost=0.00..5.17 rows=100 width=0) (actual time=0.013..0.013 rows=100 loops=1)
+                          Index Cond: (account_id = '00000000-0000-7000-8000-000000000042'::uuid)
+                          Buffers: shared hit=3
+                    SubPlan 1
+                      ->  Index Only Scan using rsk_velocity_ledger_entries_reverses_entry_id_0b6a534c on rsk_velocity_ledger_entries u0  (cost=0.42..4.44 rows=1 width=16) (actual time=0.009..0.009 rows=0 loops=1)
+                            Index Cond: (reverses_entry_id IS NOT NULL)
+                            Heap Fetches: 0
+                            Buffers: shared hit=3
+              ->  Index Scan using rsk_velocity_ledger_entries_pkey on rsk_velocity_ledger_entries e  (cost=0.42..8.45 rows=1 width=16) (actual time=0.002..0.002 rows=0 loops=100)
+                    Index Cond: (entry_id = d.entry_id)
+                    Filter: (counts_toward_velocity AND (occurred_at >= '2026-12-17 20:30:00+00'::timestamp with time zone) AND (occurred_at < '2026-12-18 14:00:00+00'::timestamp with time zone))
+                    Rows Removed by Filter: 1
+                    Buffers: shared hit=400
+Planning:
+  Buffers: shared hit=20
+Planning Time: 0.281 ms
+Execution Time: 0.367 ms
+```
+
+- **pg_stat_statements، پنج پرس‌وجو با بیشترین زمان کل** (مجموع کل پنج پرس‌وجو روی `908` درخواست برابر `9,199 ms` یعنی حدود `10.1 ms` به‌ازای هر درخواست؛ پرس‌وجوی `daily_velocity_for_account` با `908` فراخوانی تنها `20 ms` کل و `0.022 ms` میانگین داشت):
 
 | calls | total_ms | mean_ms | پرس‌وجو |
 |---|---|---|---|
-| | | | |
+| 908 | 4463 | 4.915 | `INSERT INTO "risk_assessments" (...)` |
+| 908 | 2117 | 2.332 | `INSERT INTO "rsk_manual_review_items" (...)` |
+| 908 | 1663 | 1.832 | `INSERT INTO "rsk_decision_events" (...)` |
+| 908 | 551 | 0.607 | `INSERT INTO "rsk_decision_reasons" (...)` |
+| 908 | 405 | 0.446 | `INSERT INTO rsk_assessment_create_requests (...)` |
 
-- فرضیه درست بود؟ اگر نه، فرضیه‌ی جدید چیست؟
+- **فرضیه درست بود؟ اگر نه، فرضیه‌ی جدید چیست؟**
+  **خیر — فرضیه‌ی اولیه رد شد.** در شرایط خط مبنا، پرس‌وجوی `daily_velocity_for_account()` گلوگاه نبود (و حتی روی بازه‌ی پر ۱۸ دسامبر در حالت گرم `0.367 ms` طول کشید)؛ بلکه `96.6%` زمان Workerها صرف فراخوانی همگام و ناموفق به `S2_LDG_BASE_URL=http://s2-ldg:8082` (DNS ناموفق در سه تلاش، `time.sleep` بین retryها و ساخت مجدد `httpx.Client`) و `INSERT` اضافه‌ی صف بازبینی دستی (`LEDGER_UNAVAILABLE`) می‌شد.
+  **فرضیه‌ی جدید:** اگر فراخوانی HTTP ناموفق به `s2-ldg` در محیطی که سرویس S2-LDG اجرا نیست حذف شود (از طریق خالی گذاشتن `S2_LDG_BASE_URL` در Compose محلی، مطابق توضیح بخش ۱)، زمان پاسخ از ~`290 ms` / `60s` به‌شدت افت کرده و ظرفیت سرویس به محدوده‌ی ده‌ها درخواست در ثانیه می‌رسد؛ پس از آن با دادهٔ تازه (شامل روز جاری) مشخص می‌شود آیا در نرخ `50 req/s` (یا بالاتر) گلوگاه بعدی نوشتن‌های پایگاه‌داده (`INSERT INTO risk_assessments`)، خواندن ۵۰۶ صفحه در `daily_velocity_for_account`، یا تعداد Workerها است.
 
 ## ۵. بهبود (فقط یکی)
 
