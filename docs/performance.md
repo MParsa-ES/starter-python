@@ -1,7 +1,3 @@
-# کارایی — سرویس ریسک و تقلب (`S4-RSK`)
-
-> همه‌ی عددها از `perf/run.sh` با سه اجرا روی Compose محلی با منابع ثابت می‌آیند؛ میانه گزارش شده و فایل‌های `perf/results/*.json` Commit شده‌اند.
-
 ## ۱. الزام و شرایط آزمون
 
 | مورد | مقدار |
@@ -35,9 +31,16 @@
 
 ## ۳. فرضیه (پیش از تغییر، در Commit جدا)
 
-- فکر می‌کنیم زمان کجا می‌رود:
-- چرا (چه چیزی در کد یا داده این را نشان می‌دهد):
-- اگر درست باشد، Profile و EXPLAIN چه چیزی نشان خواهند داد:
+- **فکر می‌کنیم زمان کجا می‌رود:** بخش عمده‌ی زمان هر درخواست `POST /api/v1/risk-assessments` احتمالاً در پرس‌وجوی تجمیعی `daily_velocity_for_account()` روی جداول یک‌میلیون‌ردیفی `rsk_velocity_debit_lines` و `rsk_velocity_ledger_entries` (و انتظار صف در ۳ Worker همگام Gunicorn برای پاسخ PostgreSQL) مصرف می‌شود.
+- **چرا (چه چیزی در کد یا داده این را نشان می‌دهد):**
+  1. در `s4_rsk/assessments/ledger_events.py`، این تابع علاوه بر Join روی `entry_id` و فیلتر بازه‌ی زمانی `occurred_at` (که برای یک روز حدود ۱/۳۰ داده‌های ۳۰روزه یعنی نزدیک به ۳۳ هزار ردیف را در بر می‌گیرد)، زیرپرس‌وجوی `.exclude(entry_id__in=reversed_entry_ids)` را روی `rsk_velocity_ledger_entries` اجرا می‌کند.
+  2. در `s4_rsk/assessments/models.py` تنها Indexهای تک‌ستونه (`account_id`، `occurred_at`، `reverses_entry_id`) تعریف شده‌اند و Index ترکیبی یا جزئی (مثلاً برای `reverses_entry_id WHERE reverses_entry_id IS NOT NULL` یا پوشش فیلترها روی جداول سرعت) وجود ندارد.
+  3. در `dryrun` با نرخ پایین `5 req/s` (بدون صف)، `p50=290.7 ms` ثبت شد؛ با ۳ Worker همگام Gunicorn، سقف نظری تقریبی `3 * (1000 / 290.7) ≈ 10.3 req/s` است که بسیار نزدیک به میانه Throughput خط مبنا (`10.4 req/s`) است.
+  4. به‌عنوان عوامل ثانویه، هر درخواست `list_active_rules()`، بررسی اولیه‌ی `AssessmentCreateRequest`، بررسی عضویت گروه در `IsPaymentService` و چندین `INSERT` (شامل `RiskAssessment`، `DecisionReason` و `DecisionEvent`) را هم انجام می‌دهد، اما احتمالاً سهم این موارد در مقایسه با پرس‌وجوی جداول یک‌میلیون‌ردیفی کوچک‌تر است.
+- **اگر درست باشد، Profile و EXPLAIN چه چیزی نشان خواهند داد:**
+  - در Flame Graph حالت Wall-clock (`py-spy --idle --subprocesses`)، انتظار روی خواندن پاسخ PostgreSQL داخل `daily_velocity_for_account` احتمالاً پهن‌ترین بلوک متعلق به کد خودمان خواهد بود.
+  - در `pg_stat_statements`، پرس‌وجوی تجمیعی `COUNT(DISTINCT ...), SUM(...)` روی `rsk_velocity_debit_lines` احتمالاً بیشترین `total_exec_time` و `mean_exec_time` ده‌ها تا چند صد میلی‌ثانیه‌ای دارد (اگر به‌جای آن تعداد `calls` بسیار بالا با زمان کم دیده شود، نشانه‌ی N+1 در مسیر دیگری است).
+  - در `EXPLAIN (ANALYZE, BUFFERS)`، انتظار می‌رود `Seq Scan`، `Bitmap Heap Scan` یا `SubPlan` پرهزینه روی `rsk_velocity_ledger_entries` یا `rsk_velocity_debit_lines` با تعداد بالای صفحات خوانده‌شده (`shared hit` / `read`) و `Rows Removed by Filter` دیده شود.
 
 ## ۴. شواهد
 
