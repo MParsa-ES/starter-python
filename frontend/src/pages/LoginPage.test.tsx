@@ -34,7 +34,7 @@ describe("Authentication & Console Navigation", () => {
 
     render(<App />);
 
-    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "manager1" } });
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "manager1" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret123" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
@@ -70,7 +70,7 @@ describe("Authentication & Console Navigation", () => {
     );
 
     render(<App />);
-    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "baduser" } });
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "baduser" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 

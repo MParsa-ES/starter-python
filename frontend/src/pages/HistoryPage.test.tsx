@@ -64,16 +64,21 @@ describe("HistoryPage (US-06)", () => {
     vi.mocked(api.GET).mockResolvedValueOnce({
       data: { items: [initialEvent], next_cursor: "page2" }, response: new Response(null),
     } as never).mockResolvedValueOnce({
-      data: { items: [], next_cursor: null }, response: new Response(null),
+      data: { items: [manualEvent], next_cursor: null }, response: new Response(null),
     } as never);
     renderWithAuth(true);
     const more = await screen.findByRole("button", { name: "Load more" });
+    expect(api.GET).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("OPERATOR_VERIFIED")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Decision"), { target: { value: "REVIEW" } });
     fireEvent.click(more);
     expect(api.GET).toHaveBeenLastCalledWith("/decision-events", expect.objectContaining({
       params: { query: { limit: 50, cursor: "page2" } },
     }));
-    await waitFor(() => expect(more).not.toBeInTheDocument());
+    expect(await screen.findByText("OPERATOR_VERIFIED")).toBeInTheDocument();
+    expect(screen.getByText("DAILY_VELOCITY_LIMIT_EXCEEDED")).toBeInTheDocument();
+    expect(api.GET).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
 
   it("does not report an empty audit trail when search fails", async () => {
