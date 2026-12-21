@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DEBUG: "True"
+      S4_CALLBACK_EPHEMERAL_KEY: "true"
 
     services:
       postgres:
