@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api/client";
 import { toProblemDetails } from "../api/helpers";
 import type { components } from "../api/schema";
@@ -40,7 +40,7 @@ export function ManualReviewPage({ onNavigate }: ManualReviewPageProps) {
   const [reason, setReason] = useState("");
   const [submittingDecision, setSubmittingDecision] = useState(false);
 
-  const [statusMessage, setStatusMessage] = useState("");
+  const [statusMessage, setStatusMessage] = useState<ReactNode>(null);
   const [validationError, setValidationError] = useState("");
   const [problem, setProblem] = useState<ProblemDetailsBody | null>(null);
 
@@ -213,7 +213,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
 
   async function handleDecisionSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!activeDecisionItem) return;
+    if (!activeDecisionItem || submittingDecision) return;
 
     setProblem(null);
     setStatusMessage("");
@@ -264,8 +264,25 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
       }
 
       pendingDecision.current = null;
+      // ReviewItem reports queue state, not the outcome after daily quota checks.
+      const reviewed = res.data;
+      const transactionId = reviewed.transaction_id;
+      // Do not leave a stale Decide action available if the refresh fails.
+      setItems((previous) => previous.flatMap((item) => {
+        if (item.item_id !== reviewed.item_id) return [item];
+        return stateFilter === "ALL" || stateFilter === reviewed.state ? [reviewed] : [];
+      }));
       setStatusMessage(
-        `Decision ${decisionChoice} recorded for transaction ${res.data.transaction_id}.`,
+        <>
+          Review submitted for transaction {transactionId}.{" "}
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => onNavigate(`/history?transaction_id=${encodeURIComponent(transactionId)}`)}
+          >
+            View final decision in timeline
+          </button>
+        </>,
       );
       setActiveDecisionItem(null);
       setReason("");
@@ -346,9 +363,9 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
           </p>
         )}
         {statusMessage && (
-          <p role="status" className="badge ok">
+          <div className="hint-box" role="status">
             {statusMessage}
-          </p>
+          </div>
         )}
         {problem && <ProblemDetails problem={problem} />}
       </section>
@@ -367,6 +384,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
             <button
               type="button"
               className="btn-secondary"
+              disabled={submittingDecision}
               onClick={() => {
                 setActiveDecisionItem(null);
                 setValidationError("");
@@ -382,12 +400,13 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
                 <input
                   type="radio"
                   name="final-decision"
+                  disabled={submittingDecision}
                   value="APPROVE"
                   checked={decisionChoice === "APPROVE"}
                   onChange={() => setDecisionChoice("APPROVE")}
                 />
                 <span>
-                  <strong>APPROVE</strong> — Release transfer
+                  <strong>APPROVE</strong> — Request approval
                 </span>
               </label>
 
@@ -395,6 +414,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
                 <input
                   type="radio"
                   name="final-decision"
+                  disabled={submittingDecision}
                   value="REJECT"
                   checked={decisionChoice === "REJECT"}
                   onChange={() => setDecisionChoice("REJECT")}
@@ -405,9 +425,16 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
               </label>
             </div>
 
+            {decisionChoice === "APPROVE" && (
+              <p className="hint-box">
+                Daily limits are checked again on submission. The transfer may still be rejected.
+              </p>
+            )}
+
             <label className="field">
               <span>Decision reason (mandatory)</span>
               <textarea
+                disabled={submittingDecision}
                 required
                 maxLength={255}
                 rows={3}
@@ -482,7 +509,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
                           <button
                             type="button"
                             className="btn-primary"
-                            disabled={claimingId === item.item_id}
+                            disabled={!!claimingId || submittingDecision}
                             onClick={() => void handleClaim(item)}
                           >
                             {claimingId === item.item_id ? "Claiming…" : "Claim"}
@@ -492,6 +519,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
                           <button
                             type="button"
                             className="btn-success"
+                            disabled={!!claimingId || submittingDecision}
                             onClick={() => openDecisionForm(item)}
                           >
                             Decide
@@ -517,7 +545,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
             <button
               type="button"
               className="btn-secondary"
-              disabled={loading}
+              disabled={loading || submittingDecision || !!claimingId}
               onClick={() => void loadQueue(stateFilter, cursor)}
             >
               Load more

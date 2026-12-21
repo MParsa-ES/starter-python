@@ -161,6 +161,53 @@ describe("ManualReviewPage (US-04)", () => {
     expect(await screen.findByText("DECIDED")).toBeInTheDocument();
   });
 
+  it("does not infer approval from DECIDED and opens the transaction timeline", async () => {
+    vi.mocked(api.GET)
+      .mockResolvedValueOnce({ data: { items: [claimedItem], next_cursor: null }, response: new Response() } as never)
+      .mockRejectedValueOnce(new Error("Queue refresh failed"));
+    vi.mocked(api.POST).mockResolvedValueOnce({ data: decidedItem, response: new Response() } as never);
+    const navigate = vi.fn();
+    renderWithAuth(true, navigate);
+    fireEvent.click(await screen.findByRole("button", { name: "Decide" }));
+    expect(screen.getByText(/Daily limits are checked again/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Decision reason (mandatory)"), { target: { value: "Verified" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit APPROVE" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Queue refresh failed");
+    expect(screen.getByText("DECIDED")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Decide" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).not.toHaveTextContent(/APPROVE|REJECT/i);
+    fireEvent.click(screen.getByRole("button", { name: "View final decision in timeline" }));
+    expect(navigate).toHaveBeenCalledWith(`/history?transaction_id=${TX_ID}`);
+  });
+
+  it("keeps the reason and retry key when daily quota data is unavailable", async () => {
+    vi.mocked(api.GET).mockResolvedValue({
+      data: { items: [claimedItem], next_cursor: null }, response: new Response(),
+    } as never);
+    vi.mocked(api.POST)
+      .mockResolvedValueOnce({
+        error: { title: "Daily quota unavailable", code: "VELOCITY_DATA_INCOMPLETE" },
+        response: new Response(null, { status: 503 }),
+      } as never)
+      .mockResolvedValueOnce({ data: decidedItem, response: new Response() } as never);
+    renderWithAuth(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Decide" }));
+    const reason = screen.getByLabelText("Decision reason (mandatory)");
+    fireEvent.change(reason, { target: { value: "Verified" } });
+    const submit = screen.getByRole("button", { name: "Submit APPROVE" });
+    fireEvent.click(submit);
+    expect(reason).toBeDisabled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("VELOCITY_DATA_INCOMPLETE");
+    expect(reason).toHaveValue("Verified");
+    expect(screen.queryByText(/Review submitted/)).not.toBeInTheDocument();
+    fireEvent.click(submit);
+    expect(await screen.findByText(/Review submitted/)).toBeInTheDocument();
+    const calls = vi.mocked(api.POST).mock.calls as [string, { headers: Record<string, string> }][];
+    const keys = calls.map(([, options]) => options.headers["Idempotency-Key"]);
+    expect(keys[0]).toBeTruthy();
+    expect(keys).toEqual([keys[0], keys[0]]);
+  });
+
   it("rejects whitespace-only decision reasons on the client", async () => {
     vi.mocked(api.GET).mockResolvedValue({
       data: { items: [claimedItem], next_cursor: null },
