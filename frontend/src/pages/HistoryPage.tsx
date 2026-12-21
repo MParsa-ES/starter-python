@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import { InitialReasonsButton } from "../components/InitialReasonsButton";
 import { toProblemDetails } from "../api/helpers";
@@ -20,6 +20,7 @@ type EventsFetchResult =
   | { ok: true; items: DecisionEvent[]; nextCursor: string | null }
   | { ok: false; problem: ProblemDetailsBody };
 
+const INVALID_TX = "Enter a valid transaction UUID (e.g. 0192a7d1-0001-7000-8000-00000000a001).";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TZ_SUFFIX_REGEX = /(Z|[+-]\d{2}:\d{2})$/i;
 
@@ -53,12 +54,13 @@ function validateTimeRange(fromStr: string, toStr: string): string | null {
 export function HistoryPage({ onNavigate }: HistoryPageProps) {
   const { isAuthenticated, getAuthHeaders, refreshAccessToken } = useAuth();
 
-  const initialTransaction = new URLSearchParams(window.location.search).get("transaction_id") ?? "";
+  const initialTransaction = new URLSearchParams(window.location.search).get("transaction_id")?.trim() ?? "";
+  const validInitialTransaction = UUID_REGEX.test(initialTransaction);
   const [mode, setMode] = useState<HistoryMode>(initialTransaction ? "timeline" : "search");
   const [searchProblem, setProblem] = useState<ProblemDetailsBody | null>(null);
   const [timelineProblem, setTimelineProblem] = useState<ProblemDetailsBody | null>(null);
   const problem = mode === "search" ? searchProblem : timelineProblem;
-  const [validationError, setValidationError] = useState("");
+  const [validationError, setValidationError] = useState(initialTransaction && !validInitialTransaction ? INVALID_TX : "");
 
   // Event search state
   const [decisionFilter, setDecisionFilter] = useState<DecisionFilter>("ALL");
@@ -66,7 +68,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
   const [toInput, setToInput] = useState("");
   const [events, setEvents] = useState<DecisionEvent[]>([]);
   const [searchCursor, setSearchCursor] = useState<string | null>(null);
-  const [searchLoading, setSearchLoading] = useState(true);
+  const [searchLoading, setSearchLoading] = useState(!initialTransaction);
   const searchRequest = useRef(0);
   const appliedFilters = useRef<{ decision: DecisionFilter; from: string; to: string }>({
     decision: "ALL", from: "", to: "",
@@ -77,7 +79,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
   const [loadedTxId, setLoadedTxId] = useState("");
   const [timeline, setTimeline] = useState<DecisionEvent[]>([]);
   const [timelineCursor, setTimelineCursor] = useState<string | null>(null);
-  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineLoading, setTimelineLoading] = useState(validInitialTransaction);
   const [comparison, setComparison] = useState<string[]>([]);
 
   const fetchEvents = useCallback(
@@ -161,40 +163,45 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
     [fetchEvents],
   );
 
-  const loadTimeline = useCallback(
-    async (transactionId: string, next?: string) => {
-      const cleaned = transactionId.trim();
-      setTimelineProblem(null);
-      setValidationError("");
+  function loadTimeline(transactionId: string, next?: string) {
+    const cleaned = transactionId.trim();
+    setTimelineProblem(null);
+    setValidationError("");
+    if (!UUID_REGEX.test(cleaned)) {
+      setValidationError(INVALID_TX);
+      return;
+    }
+    if (!next) {
+      setTimeline([]);
+      setTimelineCursor(null);
+      setLoadedTxId("");
+      setComparison([]);
+    }
+    setTimelineLoading(true);
+    return fetchTimeline(cleaned, next);
+  }
 
-      if (!UUID_REGEX.test(cleaned)) {
-        setValidationError("Enter a valid transaction UUID (e.g. 0192a7d1-0001-7000-8000-00000000a001).");
-        return;
-      }
-
-      if (!next) {
-        setTimeline([]);
-        setTimelineCursor(null);
-        setLoadedTxId("");
-      }
-      setTimelineLoading(true);
-      if (!next) setComparison([]);
+  const fetchTimeline = useCallback(
+    async (cleaned: string, next?: string, signal?: AbortSignal) => {
       try {
         const query = { limit: 50, ...(next ? { cursor: next } : {}) };
         let headers = getAuthHeaders();
         let res = await api.GET("/transactions/{transaction_id}/decisions", {
-          headers,
+          headers, signal,
           params: { path: { transaction_id: cleaned }, query },
         });
+        if (signal?.aborted) return;
 
         if (res.response.status === 401 && headers.Authorization) {
           const fresh = await refreshAccessToken();
+          if (signal?.aborted) return;
           if (fresh) {
             headers = { Authorization: `Bearer ${fresh}` };
             res = await api.GET("/transactions/{transaction_id}/decisions", {
-              headers,
+              headers, signal,
               params: { path: { transaction_id: cleaned }, query },
             });
+            if (signal?.aborted) return;
           }
         }
 
@@ -207,6 +214,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
         setTimeline((prev) => (next ? [...prev, ...res.data.items] : res.data.items));
         setTimelineCursor(res.data.next_cursor);
       } catch (err) {
+        if (signal?.aborted) return;
         setTimelineProblem({
           title: "Could not reach backend service",
           status: 0,
@@ -214,18 +222,25 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
           detail: err instanceof Error ? err.message : "Network error",
         });
       } finally {
-        setTimelineLoading(false);
+        if (!signal?.aborted) setTimelineLoading(false);
       }
     },
     [getAuthHeaders, refreshAccessToken],
   );
 
+  const fetchInitialTimeline = useEffectEvent((id: string, signal: AbortSignal) =>
+    fetchTimeline(id, undefined, signal),
+  );
+
   useEffect(() => {
-    if (!isAuthenticated) return;
-    if (initialTransaction) {
-      void loadTimeline(initialTransaction);
-      return;
-    }
+    if (!isAuthenticated || !validInitialTransaction) return;
+    const controller = new AbortController();
+    void fetchInitialTimeline(initialTransaction, controller.signal);
+    return () => controller.abort();
+  }, [isAuthenticated, initialTransaction, validInitialTransaction]);
+
+  useEffect(() => {
+    if (!isAuthenticated || initialTransaction) return;
     let active = true;
     const request = ++searchRequest.current;
     const filters = appliedFilters.current;
@@ -242,7 +257,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, fetchEvents, initialTransaction, loadTimeline]);
+  }, [isAuthenticated, fetchEvents, initialTransaction]);
 
   function handleSearchSubmit(event: FormEvent) {
     event.preventDefault();

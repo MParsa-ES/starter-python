@@ -188,6 +188,39 @@ describe("HistoryPage (US-06)", () => {
     expect(api.GET).toHaveBeenCalledTimes(1);
   });
 
+  it("opens a linked timeline without locking event search", async () => {
+    const previous = window.location.href;
+    window.history.replaceState(null, "", `/history?transaction_id=${TX_ID}`);
+    try {
+      vi.mocked(api.GET)
+        .mockResolvedValueOnce({ data: { items: [initialEvent], next_cursor: null }, response: new Response() } as never)
+        .mockResolvedValueOnce({ data: { items: [manualEvent], next_cursor: null }, response: new Response() } as never);
+      renderWithAuth(true);
+      expect(await screen.findByRole("button", { name: "View initial reasons" })).toBeInTheDocument();
+      expect(api.GET).toHaveBeenCalledWith("/transactions/{transaction_id}/decisions", expect.objectContaining({
+        params: { path: { transaction_id: TX_ID }, query: { limit: 50 } },
+      }));
+      fireEvent.click(screen.getByRole("tab", { name: "Event Search" }));
+      fireEvent.click(screen.getByRole("button", { name: "Search events" }));
+      expect(await screen.findByText("OPERATOR_VERIFIED")).toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  });
+
+  it("rejects an invalid linked transaction before fetching", () => {
+    const previous = window.location.href;
+    window.history.replaceState(null, "", "/history?transaction_id=invalid");
+    try {
+      renderWithAuth(true);
+      expect(screen.getByText(/Enter a valid transaction UUID/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Load timeline" })).toBeEnabled();
+      expect(api.GET).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  });
+
   it("validates UUID and displays 404 ProblemDetails in timeline view", async () => {
     vi.mocked(api.GET)
       .mockResolvedValueOnce({
