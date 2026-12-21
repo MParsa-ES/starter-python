@@ -167,6 +167,7 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
           <p>Transaction ID: <code>{summary.transaction_id}</code></p>
           <p>These reasons and rule revisions were recorded at evaluation time.</p>
           <a href={`/history?transaction_id=${encodeURIComponent(summary.transaction_id)}`} onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
             if (onNavigate && isAuthenticated) {
               event.preventDefault();
               onNavigate(`/history?transaction_id=${encodeURIComponent(summary.transaction_id)}`);
