@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="216" font-family="monospace" font-size="13"><rect width="100%" height="100%" fill="white"/><text x="8" y="18">Resource (HTTP)</text><text x="335" y="18">Navigation start</text><text x="860" y="18">Start - End (ms)</text><text x="8" y="44">health (200)</text><rect x="335" y="32" width="41.4007473073472" height="12" fill="#3157b4"/><text x="860" y="44">0.0 - 13.2</text>
+<text x="8" y="70">index-DPT5KXMj.js (200)</text><rect x="498.5093240774398" y="58" width="69.21927070237527" height="12" fill="#3157b4"/><text x="860" y="70">52.2 - 74.4</text>
+<text x="8" y="96">index-BV54W55i.css (200)</text><rect x="500.1116508749916" y="84" width="51.515436266154175" height="12" fill="#3157b4"/><text x="860" y="96">52.8 - 69.2</text>
+<text x="8" y="122">API health (200)</text><rect x="723.1856003789627" y="110" width="43.72912846418572" height="12" fill="#00796b"/><text x="860" y="122">124.0 - 138.0</text>
+<text x="8" y="148">API ready (200)</text><rect x="724.5813772712856" y="136" width="106.61107113832182" height="12" fill="#00796b"/><text x="860" y="148">124.5 - 158.6</text>
+<text x="8" y="174">favicon.svg (200)</text><rect x="738.6580696020587" y="162" width="76.16373042849891" height="12" fill="#3157b4"/><text x="860" y="174">129.0 - 153.3</text></svg>

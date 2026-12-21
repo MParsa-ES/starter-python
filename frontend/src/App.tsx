@@ -1,17 +1,37 @@
-import { useCallback, useEffect, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import "./App.css";
 import { AuthProvider } from "./auth/AuthProvider";
 import { AppShell } from "./components/AppShell";
-import { ExplanationsPage } from "./pages/ExplanationsPage";
-import { BlocklistPage } from "./pages/BlocklistPage";
-import { DashboardPage } from "./pages/DashboardPage";
 import { HealthPage } from "./pages/HealthPage";
-import { DeliveriesPage } from "./pages/DeliveriesPage";
-import { HistoryPage } from "./pages/HistoryPage";
-import { LoginPage } from "./pages/LoginPage";
-import { ManualReviewPage } from "./pages/ManualReviewPage";
-import { RulesPage } from "./pages/RulesPage";
-import {AssessmentsPage} from "./pages/AssessmentsPage.tsx";
+
+// Keep the landing page eager so its probes never wait for a route chunk.
+const ExplanationsPage = lazy(() => import("./pages/ExplanationsPage").then(m => ({ default: m.ExplanationsPage })));
+const BlocklistPage = lazy(() => import("./pages/BlocklistPage").then(m => ({ default: m.BlocklistPage })));
+const DashboardPage = lazy(() => import("./pages/DashboardPage").then(m => ({ default: m.DashboardPage })));
+const DeliveriesPage = lazy(() => import("./pages/DeliveriesPage").then(m => ({ default: m.DeliveriesPage })));
+const HistoryPage = lazy(() => import("./pages/HistoryPage").then(m => ({ default: m.HistoryPage })));
+const LoginPage = lazy(() => import("./pages/LoginPage").then(m => ({ default: m.LoginPage })));
+const ManualReviewPage = lazy(() => import("./pages/ManualReviewPage").then(m => ({ default: m.ManualReviewPage })));
+const RulesPage = lazy(() => import("./pages/RulesPage").then(m => ({ default: m.RulesPage })));
+const AssessmentsPage = lazy(() => import("./pages/AssessmentsPage").then(m => ({ default: m.AssessmentsPage })));
+
+class PageBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <main className="card">
+        <p role="alert">This page could not be loaded.</p>
+        <button type="button" onClick={() => window.location.reload()}>Reload page</button>
+      </main>
+    );
+  }
+}
 
 function normalizePath(pathname: string): string {
   return pathname.replace(/\/+$/, "") || "/";
@@ -82,7 +102,11 @@ function ConsoleRoutes() {
 
   return (
     <AppShell currentPath={path} onNavigate={navigate}>
-      {renderPage()}
+      <PageBoundary key={path}>
+        <Suspense fallback={<p role="status">Loading page…</p>}>
+          {renderPage()}
+        </Suspense>
+      </PageBoundary>
     </AppShell>
   );
 }

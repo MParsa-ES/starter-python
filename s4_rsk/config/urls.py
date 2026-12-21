@@ -5,14 +5,16 @@ from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from common.auth_views import LoginView, LogoutView, RefreshView
+from common.metrics import metrics_view
 from common.views import health_view, ready_view
 from deliveries.views import jwks_view
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-    # GEN-10: Infrastructure Health, Readiness & Callback JWKS Probes
+    # GEN-10: Infrastructure Health, Readiness, Metrics & Callback JWKS Probes
     path("health", health_view, name="health"),
     path("ready", ready_view, name="ready"),
+    path("metrics", metrics_view, name="metrics"),
     path(".well-known/jwks.json", jwks_view, name="jwks"),
     # GEN-01: OpenAPI 3.1 Schema & Swagger UI
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

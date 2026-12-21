@@ -1,0 +1,16 @@
+{
+  "name": "baseline",
+  "time": "2026-12-18T14:03:05.498Z",
+  "offered_rps": 50,
+  "duration_s": 180,
+  "p50_ms": 52919.4,
+  "p95_ms": 60000.8,
+  "p99_ms": 60001,
+  "max_ms": 60001.9,
+  "throughput_rps": 9.7,
+  "error_rate": 0.2574,
+  "dropped_iterations": 7052,
+  "nfr_p95_ms": 200,
+  "thresholds_ok": false,
+  "nfr_met": false
+}

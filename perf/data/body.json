@@ -1,0 +1,9 @@
+{
+  "transaction_id": "{uuid}",
+  "transfer_type": "EXTERNAL",
+  "source_account_id": "{id}",
+  "destination_iban": "IR760990000000100324200002",
+  "amount": {n}000,
+  "currency": "IRR",
+  "occurred_at": "2026-12-18T09:00:00Z"
+}

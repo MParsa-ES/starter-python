@@ -1,0 +1,10 @@
+# Prometheus for S4-RSK local Compose (session 11).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: s4-rsk
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["s4-rsk:8084"]

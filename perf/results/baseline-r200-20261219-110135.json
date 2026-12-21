@@ -1,0 +1,16 @@
+{
+  "name": "baseline-r200",
+  "time": "2026-12-19T11:01:35.845Z",
+  "offered_rps": 200,
+  "duration_s": 180,
+  "p50_ms": 10703.4,
+  "p95_ms": 14419.2,
+  "p99_ms": 14848.4,
+  "max_ms": 15148,
+  "throughput_rps": 169.8,
+  "error_rate": 0,
+  "dropped_iterations": 5441,
+  "nfr_p95_ms": 200,
+  "thresholds_ok": false,
+  "nfr_met": false
+}
