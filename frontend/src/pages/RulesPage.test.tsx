@@ -26,6 +26,41 @@ describe("rule management", () => {
     expect(await screen.findByText("Rule saved.")).toBeInTheDocument();
   });
 
+  it("submits numeric daily limits and keeps separate blocklist parameters", async () => {
+    vi.mocked(api.POST).mockResolvedValueOnce({ data: rule, response: new Response() } as never);
+    vi.mocked(api.GET).mockResolvedValueOnce({ data: { items: [], next_cursor: null }, response: new Response() } as never);
+    render(<RulesPage />);
+    const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    change("Manager token", "token");
+    change("Name", "Daily limits");
+    change("Daily amount (IRR)", "500");
+    change("Daily transfer count", "7");
+    change("Decision on limit breach", "REVIEW");
+    change("Type", "BLOCKLIST");
+    expect(screen.getByLabelText("Parameters (JSON)")).toHaveValue("{}");
+    change("Type", "AMOUNT_LIMIT");
+    fireEvent.click(screen.getByText("Save"));
+    expect(await screen.findByText("Rule saved.")).toBeInTheDocument();
+    expect(api.POST).toHaveBeenCalledWith("/risk-rules", expect.objectContaining({
+      body: expect.objectContaining({ parameters: {
+        max_amount: 100, max_daily_amount: 500, max_daily_count: 7, decision: "REVIEW",
+      } }),
+    }));
+  });
+
+  it("rejects zero daily counts and removes cleared optional fields", () => {
+    render(<RulesPage />);
+    fireEvent.change(screen.getByLabelText("Manager token"), { target: { value: "token" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Limit" } });
+    const count = screen.getByLabelText("Daily transfer count");
+    fireEvent.change(count, { target: { value: "0" } });
+    fireEvent.click(screen.getByText("Save"));
+    expect(screen.getByRole("status")).toHaveTextContent("positive safe integer");
+    expect(api.POST).not.toHaveBeenCalled();
+    fireEvent.change(count, { target: { value: "" } });
+    expect(JSON.parse((screen.getByLabelText("Parameters (JSON)") as HTMLTextAreaElement).value)).toEqual({ max_amount: 100 });
+  });
+
   it("rejects invalid JSON without submitting", () => {
     render(<RulesPage />);
     fireEvent.change(screen.getByLabelText("Manager token"), { target: { value: "token" } });
