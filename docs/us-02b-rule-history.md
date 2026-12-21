@@ -12,17 +12,21 @@ See [API testing](reports/us-02-api-testing.md) and the [test matrix](test-matri
 
 Daily limits include posted ledger events and quota reservations keyed by S3
 transaction ID. A database lock serializes assessments and manual approvals for
-the same account. The quota worker polls S3 every 60 seconds by default: SETTLED
-converts a reservation to daily consumption; FAILED and RISK_REJECTED release it.
-Unknown statuses, HOLD_FAILED, REVERSED, timeouts and invalid responses preserve
-the reservation. Pending reservations remain counted across days. Ledger events
-with the same reference ID are not counted twice.
+the same account. The quota worker polls S3 every 60 seconds by default with a
+small jitter: SETTLED converts a reservation to daily consumption while FAILED,
+RISK_REJECTED and HOLD_FAILED release it. The reservation's original business
+day is retained; S3 `updated_at` is not a settlement timestamp. Unknown statuses,
+REVERSED, COMPENSATING, timeouts and invalid responses preserve the reservation.
+Pending reservations remain counted across days. Ledger events with the same
+reference ID are not counted twice.
 
-The polling interval, treatment of unresolved reservations and REVERSED, and
-service-to-service authentication still require team agreement. Set
-`S3_PAY_BASE_URL` for the deployed S3 service and, if agreed, supply
-`S3_PAY_STATUS_TOKEN`. Reliable historical ledger ingestion remains necessary
-for transfers that did not pass through the reservation mechanism.
+The 60-second interval is an S4 operational policy, not an S3 SLA. Set
+`S3_QUOTA_POLL_INTERVAL_SECONDS` and `S3_QUOTA_POLL_JITTER_SECONDS` when needed.
+The status endpoint is currently unauthenticated in S3's contract and must be
+network-restricted before production. Reliable historical ledger ingestion
+remains necessary for transfers that did not pass through the reservation
+mechanism. REVERSED preserves the original daily consumption; any net-exposure
+adjustment requires a verified S2 reversal event.
 
 - Optional `max_daily_amount` and `max_daily_count` must be positive signed 64-bit integers; a configured `decision` must be `REVIEW` or `REJECT`.
 - When an enabled daily limit cannot be evaluated because no ledger client is configured, the engine returns `REVIEW` with `LEDGER_UNAVAILABLE` instead of silently approving it. The existing assessment API exposes the reason and rule snapshot to consumers.

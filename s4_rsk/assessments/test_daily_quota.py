@@ -5,6 +5,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
+from django.conf import settings
 from django.core.management import call_command
 from django.db import close_old_connections
 from django.utils import timezone
@@ -68,7 +69,7 @@ def test_reconciliation_preserves_unknown_and_updates_final_status():
     [
         ("FAILED", 10, DailyQuotaReservation.State.RELEASED),
         ("RISK_REJECTED", 10, DailyQuotaReservation.State.RELEASED),
-        ("HOLD_FAILED", 10, DailyQuotaReservation.State.RESERVED),
+        ("HOLD_FAILED", 10, DailyQuotaReservation.State.RELEASED),
         ("REVERSED", 10, DailyQuotaReservation.State.RESERVED),
         ("UNKNOWN", 10, DailyQuotaReservation.State.RESERVED),
         ("SETTLED", 11, DailyQuotaReservation.State.RESERVED),
@@ -90,6 +91,18 @@ def test_unsettled_reservation_carries_over_to_next_day():
     account_id = uuid4()
     reserve_quota(transaction_id=uuid4(), account_id=account_id, amount=10, now=now - timedelta(days=1))
     assert quota_totals(account_id, now) == (1, 10)
+
+
+@pytest.mark.django_db
+def test_settled_reservation_keeps_original_business_day():
+    original = timezone.now() - timedelta(days=1)
+    status_time = timezone.now()
+    reservation = reserve_quota(transaction_id=uuid4(), account_id=uuid4(), amount=10, now=original)
+    result = PaymentStatus(reservation.pk, "SETTLED", 10, "IRR", True, status_time)
+    with patch("assessments.management.commands.reconcile_quota.fetch_payment_status", return_value=result):
+        call_command("reconcile_quota")
+    reservation.refresh_from_db()
+    assert reservation.business_day == original.astimezone(settings.BUSINESS_TIMEZONE).date()
 
 
 @pytest.mark.django_db

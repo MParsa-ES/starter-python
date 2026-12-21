@@ -1,4 +1,5 @@
 import time
+from random import uniform
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
@@ -14,7 +15,14 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--loop", action="store_true")
-        parser.add_argument("--interval", type=int, default=60)
+        parser.add_argument(
+            "--interval", type=int,
+            default=getattr(settings, "S3_QUOTA_POLL_INTERVAL_SECONDS", 60),
+        )
+        parser.add_argument(
+            "--jitter", type=float,
+            default=getattr(settings, "S3_QUOTA_POLL_JITTER_SECONDS", 5),
+        )
 
     def handle(self, *args, **options):
         if options["interval"] < 1:
@@ -23,7 +31,8 @@ class Command(BaseCommand):
             self.reconcile()
             if not options["loop"]:
                 return
-            time.sleep(options["interval"])
+            delay = options["interval"] + uniform(0, max(0, options["jitter"]))
+            time.sleep(delay)
 
     def reconcile(self):
         identifiers = DailyQuotaReservation.objects.filter(
@@ -37,7 +46,7 @@ class Command(BaseCommand):
                 )
             except PaymentStatusUnavailable:
                 continue
-            if result.status not in {"SETTLED", "FAILED", "RISK_REJECTED"}:
+            if result.status not in {"SETTLED", "FAILED", "RISK_REJECTED", "HOLD_FAILED"}:
                 continue
             with transaction.atomic():
                 reservation = DailyQuotaReservation.objects.get(pk=identifier)
@@ -47,7 +56,6 @@ class Command(BaseCommand):
                     continue
                 if result.status == "SETTLED":
                     reservation.state = DailyQuotaReservation.State.SETTLED
-                    reservation.business_day = result.updated_at.astimezone(settings.BUSINESS_TIMEZONE).date()
                 else:
                     reservation.state = DailyQuotaReservation.State.RELEASED
                 reservation.save(update_fields=["state", "business_day", "updated_at"])
