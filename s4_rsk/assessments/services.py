@@ -195,7 +195,6 @@ def evaluate_and_persist_assessment(
                 reserve_quota(transaction_id=transaction_id, account_id=source_account_id,
                               amount=amount, now=evaluated_at)
 
-            DecisionReason.objects.bulk_create(
             reasons = DecisionReason.objects.bulk_create(
                 [
                     DecisionReason(
