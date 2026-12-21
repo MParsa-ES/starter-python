@@ -15,6 +15,12 @@ function open(path: string) {
   render(<App />);
 }
 
+it("loads the login form on a direct visit to the lazy route", async () => {
+  open("/login");
+  expect(await screen.findByRole("form", { name: "Sign in" })).toBeInTheDocument();
+  expect(screen.queryByText("Loading page…")).not.toBeInTheDocument();
+});
+
 it("recognizes a direct link with a trailing slash and avoids duplicate entries", () => {
   open("/history/?source=console");
   const link = screen.getByRole("link", { name: /Decision History/ });

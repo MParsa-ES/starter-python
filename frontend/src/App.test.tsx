@@ -10,6 +10,25 @@ describe("App / HealthPage (component)", () => {
   beforeEach(() => window.history.pushState(null, "", "/health"));
   afterEach(() => vi.unstubAllGlobals());
 
+  it("starts both probes together and displays readiness while liveness is pending", async () => {
+    let finishHealth!: (response: Response) => void;
+    const health = new Promise<Response>(resolve => { finishHealth = resolve; });
+    const fetchProbe = vi.fn((url: string) => url.endsWith("/health")
+      ? health
+      : Promise.resolve(Response.json({ status: "READY", database: "CONNECTED", service: "s4-rsk" })));
+    vi.stubGlobal("fetch", fetchProbe);
+    render(<App />);
+
+    expect(fetchProbe).toHaveBeenCalledTimes(2);
+    expect(fetchProbe.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
+      expect.stringMatching(/\/health$/), expect.stringMatching(/\/ready$/),
+    ]));
+    expect(await screen.findByText(/Database connected/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Liveness" })).toHaveAttribute("aria-busy", "true");
+    finishHealth(Response.json({ status: "UP", service: "s4-rsk" }));
+    expect(await screen.findByText(/All checks passed/)).toBeInTheDocument();
+  });
+
   it("وقتی /health موفق است وضعیت سالم را نشان می‌دهد", async () => {
     mockFetch(
       new Response(JSON.stringify({ status: "UP", service: "s4-rsk" }), {
