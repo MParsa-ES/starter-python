@@ -31,13 +31,15 @@ def _parse_pem_private_key(normalized_pem: str):
 
 
 def load_callback_private_key():
-    """Return the RSA private key configured in settings (or an ephemeral key in DEBUG)."""
+    """Return the RSA private key configured in settings (or an ephemeral key when enabled)."""
     raw_pem = (getattr(settings, "S4_CALLBACK_PRIVATE_KEY_PEM", "") or "").strip()
     if raw_pem:
         return _parse_pem_private_key(raw_pem.replace("\\n", "\n"))
-    if getattr(settings, "DEBUG", False):
+    if getattr(settings, "S4_CALLBACK_EPHEMERAL_KEY", False):
         return _ephemeral_dev_private_key()
-    raise ImproperlyConfigured("S4_CALLBACK_PRIVATE_KEY_PEM must be configured when DEBUG=False.")
+    raise ImproperlyConfigured(
+        "S4_CALLBACK_PRIVATE_KEY_PEM must be configured when S4_CALLBACK_EPHEMERAL_KEY=False."
+    )
 
 
 def get_callback_key_id() -> str:
