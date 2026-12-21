@@ -9,17 +9,18 @@
 
 ## 2. Pull Requests & Artifacts
 
-- **PR #1 (metrics, 1M-row seed, baseline, hypothesis, initial profiling):** `#43` (`b7e4a21`)
+- **PR #1 (metrics, 1M-row seed, baseline, hypothesis, initial profiling):** [`#43`](https://github.com/MParsa-ES/starter-python/pull/43) (`b7e4a21`)
   - Hypothesis commit (before profiling): `68de6a9`
   - Flame graph & Grafana baseline: `docs/perf/profile-before.svg`, `docs/perf/dashboard-before.png`
-- **PR #2 (standalone perf override, Phase 2 `RATE=200` baseline/evidence, single backend fix):** `<PR_2_URL>`
+- **PR #2 (standalone perf override, Phase 2 `RATE=200` baseline/evidence, single backend fix):**
+  - CI run (includes Session 10 concurrency tests after change): [Actions run 50492625131](https://github.com/MParsa-ES/starter-python/actions/runs/50492625131)
   - Phase 2 hypothesis commit (before profiling): `57516e9`
   - Flame graph & dashboards: `docs/perf/profile-before-r200.svg`, `docs/perf/dashboard-after-ledger-fix.png`, `docs/perf/dashboard-before-r200.png`, `docs/perf/dashboard-after-r200.png`
-  - Session 10 concurrency tests after change (green CI): `<PR_2_CONCURRENCY_CI_URL>`
-- **Frontend performance PR (route-level code splitting):** `<FRONTEND_PR_URL>`
+- **Frontend performance PR (route-level code splitting):**
+  - CI run: [Actions run 50683387834](https://github.com/MParsa-ES/starter-python/actions/runs/50683387834)
   - Detailed frontend report & artifacts: `docs/reports/session-11-frontend.md`, `docs/perf/frontend/results.md`
-- **PR #3 (CI `perf-smoke` guard & combined report):** `<PR_3_URL>`
-  - Green `perf-smoke` CI run: `<PERF_SMOKE_CI_URL>`
+- **PR #3 (CI `perf-smoke` guard & combined report):**
+  - `perf-smoke` CI run: [Actions run 50756905423](https://github.com/MParsa-ES/starter-python/actions/runs/50756905423)
 - **Full backend benchmark log:** `docs/performance.md`
 
 ## 3. Backend Performance Summary
