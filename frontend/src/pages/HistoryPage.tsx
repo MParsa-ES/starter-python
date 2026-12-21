@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
+import { InitialReasonsButton } from "../components/InitialReasonsButton";
 import { toProblemDetails } from "../api/helpers";
 import type { components } from "../api/schema";
 import { useAuth } from "../auth/authContext";
@@ -471,6 +472,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
                       </td>
                       <td className="mono-cell">{ev.created_at}</td>
                       <td>
+                        <InitialReasonsButton decisionId={ev.decision_id} onNavigate={onNavigate} />
                         <button
                           type="button"
                           className="btn-secondary"
@@ -568,6 +570,9 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
                       <span>
                         Decision ID: <code>{ev.decision_id}</code>
                       </span>
+                      {ev.event_type === "INITIAL_EVALUATION" && (
+                        <InitialReasonsButton decisionId={ev.decision_id} onNavigate={onNavigate} />
+                      )}
                     </div>
                   </div>
                 </li>

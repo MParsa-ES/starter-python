@@ -71,6 +71,17 @@ describe("AssessmentsPage (Session 10 SubmitOnce)", () => {
     expect(secondOpts?.body).toEqual(firstBody);
   });
 
+  it("opens initial reasons for the returned decision, not its transaction", async () => {
+    vi.mocked(api.POST).mockResolvedValueOnce({
+      data: sampleDecision, response: new Response(null, { status: 201 }),
+    } as never);
+    const navigate = vi.fn();
+    renderWithAuth(true, navigate);
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate transfer" }));
+    fireEvent.click(await screen.findByRole("button", { name: "View initial reasons" }));
+    expect(navigate).toHaveBeenCalledWith(`/explanations?decision_id=${sampleDecision.decision_id}`);
+  });
+
   it("locks the submitted fields until the decision arrives", async () => {
     vi.mocked(api.POST).mockResolvedValueOnce({
       data: sampleDecision, response: new Response(null, { status: 201 }),

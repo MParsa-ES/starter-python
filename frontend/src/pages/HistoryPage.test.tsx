@@ -82,6 +82,16 @@ describe("HistoryPage (US-06)", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
 
+  it("links a manual event to the original decision reasons", async () => {
+    vi.mocked(api.GET).mockResolvedValueOnce({
+      data: { items: [manualEvent], next_cursor: null }, response: new Response(),
+    } as never);
+    const navigate = vi.fn();
+    renderWithAuth(true, navigate);
+    fireEvent.click(await screen.findByRole("button", { name: "View initial reasons" }));
+    expect(navigate).toHaveBeenCalledWith(`/explanations?decision_id=${DEC_ID}`);
+  });
+
   it("does not report an empty audit trail when search fails", async () => {
     vi.mocked(api.GET).mockRejectedValueOnce(new Error("Offline"));
     renderWithAuth(true);

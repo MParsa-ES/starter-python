@@ -28,6 +28,31 @@ describe("decision explanations", () => {
     })));
   });
 
+  it("prefills a linked ID and clears stale results and pagination on edit", async () => {
+    const previous = window.location.href;
+    window.history.replaceState(null, "", "/explanations?decision_id=decision-id");
+    try {
+      vi.mocked(api.GET)
+        .mockResolvedValueOnce({ data: { items: [{ code: "MATCH", message: "Old reason" }], next_cursor: "next" }, response: new Response() } as never)
+        .mockResolvedValueOnce({ data: { decision_id: "decision-id", transaction_id: "tx", decision: "REVIEW", evaluated_at: "2026-01-01T00:00:00Z" }, response: new Response() } as never);
+      render(<ExplanationsPage />);
+      const id = screen.getByLabelText("Decision ID");
+      expect(id).toHaveValue("decision-id");
+      expect(api.GET).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText("Access token"), { target: { value: "token" } });
+      fireEvent.click(screen.getByText("Load reasons"));
+      expect(await screen.findByText("Old reason")).toBeInTheDocument();
+      expect(screen.getByText("More reasons")).toBeInTheDocument();
+      fireEvent.change(id, { target: { value: "   " } });
+      expect(screen.getByText("Load reasons")).toBeDisabled();
+      expect(screen.queryByText("Old reason")).not.toBeInTheDocument();
+      expect(screen.queryByText("More reasons")).not.toBeInTheDocument();
+      expect(screen.queryByText("REVIEW")).not.toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  });
+
   it("displays an API error", async () => {
     vi.mocked(api.GET).mockResolvedValue({ error: { title: "Not found", status: 404 }, response: new Response(null, { status: 404 }) } as never);
     render(<ExplanationsPage />);
