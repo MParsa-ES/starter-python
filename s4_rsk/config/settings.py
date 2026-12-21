@@ -8,6 +8,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # GEN-12: Load configuration from environment variables
 env = environ.Env(
     DEBUG=(bool, False),
+    S4_CALLBACK_EPHEMERAL_KEY=(bool, False),
     PORT=(int, 8084),
     ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1", "s4-rsk"]),
 )
@@ -178,17 +179,20 @@ S3_PAY_AUTO_DISPATCH = env.bool("S3_PAY_AUTO_DISPATCH", default=True)
 
 # S4 -> S3 RS256 / JWKS Callback Authentication (US-07)
 S4_CALLBACK_PRIVATE_KEY_PEM = env("S4_CALLBACK_PRIVATE_KEY_PEM", default="")
+S4_CALLBACK_EPHEMERAL_KEY = env("S4_CALLBACK_EPHEMERAL_KEY")
 S4_CALLBACK_KEY_ID = env("S4_CALLBACK_KEY_ID", default="s4-rsk-callback-key-1")
 S4_CALLBACK_JWT_TTL_SECONDS = env.int("S4_CALLBACK_JWT_TTL_SECONDS", default=300)
 if not 1 <= S4_CALLBACK_JWT_TTL_SECONDS <= 300:
     from django.core.exceptions import ImproperlyConfigured
 
     raise ImproperlyConfigured("S4_CALLBACK_JWT_TTL_SECONDS must be between 1 and 300 seconds.")
-if not DEBUG and not S4_CALLBACK_PRIVATE_KEY_PEM:
+if not S4_CALLBACK_EPHEMERAL_KEY and not S4_CALLBACK_PRIVATE_KEY_PEM:
     from django.core.exceptions import ImproperlyConfigured
 
-    raise ImproperlyConfigured("Set S4_CALLBACK_PRIVATE_KEY_PEM when DEBUG=False.")
-if DEBUG and not S4_CALLBACK_PRIVATE_KEY_PEM:
+    raise ImproperlyConfigured(
+        "Set S4_CALLBACK_PRIVATE_KEY_PEM when S4_CALLBACK_EPHEMERAL_KEY=False."
+    )
+if S4_CALLBACK_EPHEMERAL_KEY and not S4_CALLBACK_PRIVATE_KEY_PEM:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
 

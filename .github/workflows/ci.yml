@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DEBUG: "True"
+      S4_CALLBACK_EPHEMERAL_KEY: "true"
 
     services:
       postgres:
@@ -134,3 +135,75 @@ jobs:
 
       - name: Build Frontend
         run: npm run build
+  perf-smoke:
+    name: perf-smoke (k6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare standalone .env for Compose
+        run: |
+          if [ ! -f s4_rsk/.env ] && [ -f s4_rsk/.env.example ]; then
+            cp s4_rsk/.env.example s4_rsk/.env
+          fi
+
+      - name: Start stack with perf override (S2-LDG disabled)
+        run: |
+          docker compose -f docker-compose.yaml -f docker-compose.perf.yml up -d --build s4-rsk-db s4-rsk
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8084/ready >/dev/null 2>&1; then
+              echo "s4-rsk is ready"
+              exit 0
+            fi
+            sleep 3
+          done
+          docker compose logs s4-rsk-db s4-rsk
+          exit 1
+
+      - name: Ensure s3-service auth account exists
+        run: |
+          docker compose exec -T -w /app/s4_rsk s4-rsk python manage.py shell -c "
+          from django.contrib.auth import get_user_model
+          from django.contrib.auth.models import Group
+          User = get_user_model()
+          group, _ = Group.objects.get_or_create(name='payment_service')
+          user, created = User.objects.get_or_create(username='s3-service')
+          user.set_password('pass')
+          user.save()
+          user.groups.add(group)
+          print('auth ready:', user.username, 'created=', created)
+          "
+
+      - name: Seed CI dataset (~10k rows)
+        run: |
+          docker compose exec -T s4-rsk-db sh -c \
+            'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < perf/seed-ci.sql
+
+      - name: Run k6 perf smoke test (5 req/s, 30s, p95 < 200ms)
+        run: |
+          COOL_DOWN=0 AUTH_USER=s3-service AUTH_PASS=pass \
+          bash perf/run.sh k6/post.js 1 \
+            -e NAME=ci-smoke \
+            -e BASE_URL=http://s4-rsk:8084/api/v1 \
+            -e PATH_TEMPLATE=/risk-assessments \
+            -e BODY=data/body.json \
+            -e IDS=data/ids.txt \
+            -e RATE=5 \
+            -e WARMUP=5s \
+            -e DURATION=30s \
+            -e P95_MS=200
+
+      - name: Upload k6 smoke result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-smoke-results
+          path: perf/results/ci-smoke-*.json
+          if-no-files-found: warn
+
+      - name: Tear down Compose stack
+        if: always()
+        run: |
+          docker compose -f docker-compose.yaml -f docker-compose.perf.yml down -v
