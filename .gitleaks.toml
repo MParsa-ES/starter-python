@@ -1,0 +1,7 @@
+[allowlist]
+description = "Intentional sample identifiers and configuration references"
+regexTarget = "line"
+regexes = [
+  '''^\s*Idempotency-Key:\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*$''',
+  '''^JWT_SIGNING_KEY\s*=\s*env\("JWT_SIGNING_KEY",\s*default=SECRET_KEY\s*if\s*DEBUG\s*else\s*None\)\s*$''',
+]
