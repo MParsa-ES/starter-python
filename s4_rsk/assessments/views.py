@@ -18,6 +18,7 @@ from assessments.models import AssessmentCreateRequest, DecisionReason, RiskAsse
 from assessments.selectors import get_assessment_by_decision_id
 from assessments.serializers import (
     DecisionExplanationSerializer,
+    DecisionExplanationSummarySerializer,
     RiskAssessmentDetailResponseSerializer,
     RiskAssessmentRequestSerializer,
     RiskAssessmentResponseSerializer,
@@ -204,6 +205,21 @@ class RiskAssessmentDetailAPIView(APIView):
         assessment = get_assessment_by_decision_id(decision_id=decision_id)
         output_serializer = RiskAssessmentDetailResponseSerializer(assessment)
         return Response(output_serializer.data, status=status.HTTP_200_OK)
+
+
+class DecisionExplanationSummaryView(APIView):
+    permission_classes = (IsAuthenticated, CanReadDecisionHistory)
+
+    @extend_schema(
+        operation_id="getDecisionExplanationSummary",
+        summary="Retrieve the recorded initial decision",
+        responses={200: DecisionExplanationSummarySerializer, 401: ProblemSerializer,
+                   403: ProblemSerializer, 404: ProblemSerializer},
+        tags=["Risk Assessments"],
+    )
+    def get(self, request, decision_id):
+        assessment = get_object_or_404(RiskAssessment, pk=decision_id)
+        return Response(DecisionExplanationSummarySerializer(assessment).data)
 
 
 class ExplanationPagination(LabBankCursorPagination):

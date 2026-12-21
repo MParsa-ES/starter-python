@@ -10,6 +10,12 @@ class DecisionEventSerializer(serializers.ModelSerializer):
 
     decision_id = serializers.UUIDField(source="assessment_id", read_only=True)
     decision = serializers.ChoiceField(choices=DecisionType.values, read_only=True)
+    rule_revision = serializers.SerializerMethodField()
+
+    def get_rule_revision(self, obj) -> int | None:
+        snapshot = obj.rule_snapshot
+        revision = snapshot.get("revision") if isinstance(snapshot, dict) else None
+        return revision if isinstance(revision, int) and not isinstance(revision, bool) else None
 
     class Meta:
         model = DecisionEvent
@@ -22,6 +28,7 @@ class DecisionEventSerializer(serializers.ModelSerializer):
             "actor",
             "reason_code",
             "reason_message",
+            "rule_revision",
             "created_at",
         )
         read_only_fields = fields

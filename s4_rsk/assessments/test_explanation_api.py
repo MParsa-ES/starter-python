@@ -5,7 +5,8 @@ import pytest
 from django.contrib.auth.models import Group
 from rest_framework.test import APIClient
 
-from assessments.models import DecisionReason, RiskAssessment
+from assessments.history_serializers import DecisionEventSerializer
+from assessments.models import DecisionEvent, DecisionReason, RiskAssessment
 from common.openapi_contract import assert_response_matches
 
 pytestmark = pytest.mark.django_db
@@ -58,3 +59,28 @@ def test_permissions_missing_and_empty_assessments(assessment, django_user_model
     client = make_client(django_user_model, "manager")
     assert client.get(url).data == {"items": [], "next_cursor": None}
     assert client.get(f"/api/v1/risk-assessments/{uuid.uuid4()}/reasons").status_code == 404
+
+
+def test_summary_returns_initial_decision_without_payment_details(assessment, django_user_model):
+    url = f"/api/v1/risk-assessments/{assessment.pk}/explanation"
+    assert APIClient().get(url).status_code == 401
+    assert make_client(django_user_model, "payment_service").get(url).status_code == 403
+    client = make_client(django_user_model, "analyst")
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.data["decision"] == "REJECT"
+    assert response.data["transaction_id"] == str(assessment.transaction_id)
+    assert set(response.data) == {"decision_id", "transaction_id", "decision", "evaluated_at"}
+    assert client.get(f"/api/v1/risk-assessments/{uuid.uuid4()}/explanation").status_code == 404
+
+
+def test_comparison_uses_recorded_revision_without_exposing_snapshot(assessment):
+    event = DecisionEvent.objects.create(
+        assessment=assessment, transaction_id=assessment.transaction_id, decision="REJECT",
+        actor="SYSTEM", reason_code="RULE", reason_message="Matched",
+        rule_snapshot={"revision": 2, "parameters": {"secret": "private"}},
+    )
+    data = DecisionEventSerializer(event).data
+    assert data["rule_revision"] == 2
+    assert "rule_snapshot" not in data
+    assert "private" not in str(data)

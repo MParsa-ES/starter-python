@@ -52,7 +52,8 @@ function validateTimeRange(fromStr: string, toStr: string): string | null {
 export function HistoryPage({ onNavigate }: HistoryPageProps) {
   const { isAuthenticated, getAuthHeaders, refreshAccessToken } = useAuth();
 
-  const [mode, setMode] = useState<HistoryMode>("search");
+  const initialTransaction = new URLSearchParams(window.location.search).get("transaction_id") ?? "";
+  const [mode, setMode] = useState<HistoryMode>(initialTransaction ? "timeline" : "search");
   const [searchProblem, setProblem] = useState<ProblemDetailsBody | null>(null);
   const [timelineProblem, setTimelineProblem] = useState<ProblemDetailsBody | null>(null);
   const problem = mode === "search" ? searchProblem : timelineProblem;
@@ -71,11 +72,12 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
   });
 
   // Transaction timeline state
-  const [txIdInput, setTxIdInput] = useState("");
+  const [txIdInput, setTxIdInput] = useState(initialTransaction);
   const [loadedTxId, setLoadedTxId] = useState("");
   const [timeline, setTimeline] = useState<DecisionEvent[]>([]);
   const [timelineCursor, setTimelineCursor] = useState<string | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
+  const [comparison, setComparison] = useState<string[]>([]);
 
   const fetchEvents = useCallback(
     async (
@@ -175,6 +177,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
         setLoadedTxId("");
       }
       setTimelineLoading(true);
+      if (!next) setComparison([]);
       try {
         const query = { limit: 50, ...(next ? { cursor: next } : {}) };
         let headers = getAuthHeaders();
@@ -218,6 +221,10 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
 
   useEffect(() => {
     if (!isAuthenticated) return;
+    if (initialTransaction) {
+      void loadTimeline(initialTransaction);
+      return;
+    }
     let active = true;
     const request = ++searchRequest.current;
     const filters = appliedFilters.current;
@@ -234,7 +241,7 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, fetchEvents]);
+  }, [isAuthenticated, fetchEvents, initialTransaction, loadTimeline]);
 
   function handleSearchSubmit(event: FormEvent) {
     event.preventDefault();
@@ -515,6 +522,8 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
                 : "Enter a transaction UUID above or click 'Timeline' on any event in Event Search."}
             </p>
           ) : (
+            <>
+            <p>Select two events to compare their recorded decisions.</p>
             <ol className="timeline-list">
               {timeline.map((ev, index) => (
                 <li className="timeline-item" key={ev.event_id}>
@@ -522,6 +531,18 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
                     {index + 1}
                   </div>
                   <div className="timeline-card">
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-label={`Compare event ${ev.event_id}`}
+                        checked={comparison.includes(ev.event_id)}
+                        disabled={!comparison.includes(ev.event_id) && comparison.length >= 2}
+                        onChange={(event) => setComparison((selected) => event.target.checked
+                          ? [...selected, ev.event_id]
+                          : selected.filter((id) => id !== ev.event_id))}
+                      />
+                      Compare
+                    </label>
                     <div className="timeline-top">
                       <div className="btn-row" style={{ marginTop: 0 }}>
                         <span className={`status-pill ${decisionBadgeClass(ev.decision)}`}>
@@ -552,6 +573,24 @@ export function HistoryPage({ onNavigate }: HistoryPageProps) {
                 </li>
               ))}
             </ol>
+            {comparison.length === 2 && (
+              <section aria-label="Decision comparison">
+                <h3>Recorded decision comparison</h3>
+                {comparison.map((id) => {
+                  const selected = timeline.find((item) => item.event_id === id);
+                  if (!selected) return null;
+                  return (
+                    <div className="hint-box" key={id}>
+                      <p>{selected.event_type}: {selected.decision}</p>
+                      <p>Actor: {selected.actor}</p>
+                      <p>Reason: {selected.reason_code} — {selected.reason_message}</p>
+                      <p>Rule revision: {selected.rule_revision ?? "Not recorded"}</p>
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+            </>
           )}
 
           {timelineCursor && loadedTxId && (

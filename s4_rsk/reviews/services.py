@@ -99,6 +99,42 @@ def decide_review_item(*, actor, item_id: UUID, decision: str, reason: str) -> M
         )
 
     decided_at = timezone.now()
+    reason_code = f"MANUAL_{decision}"
+    if decision == DecisionType.APPROVE:
+        from assessments.engine import EvaluationContext, evaluate_rules
+        from assessments.ledger_events import velocity_data_is_complete
+        from assessments.quota import lock_account, quota_totals, reserve_quota
+        from rules.selectors import list_active_rules
+
+        assessment = item.assessment
+        lock_account(assessment.source_account_id)
+        decided_at = timezone.now()
+        rules = [rule for rule in list_active_rules(as_of=decided_at)
+                 if any(key in rule.parameters for key in ("max_daily_amount", "max_daily_count"))]
+        if rules and not velocity_data_is_complete(now=decided_at):
+            raise LabBankAPIException(
+                code="VELOCITY_DATA_INCOMPLETE", title="Daily quota unavailable",
+                detail="Cannot approve until daily quota history is complete.",
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, type_slug="service-unavailable",
+            )
+        count, total = quota_totals(assessment.source_account_id, decided_at)
+        context = EvaluationContext(
+            transaction_id=assessment.transaction_id, transfer_type=assessment.transfer_type,
+            source_account_id=assessment.source_account_id, destination_account_id=assessment.destination_account_id,
+            destination_iban=assessment.destination_iban, amount=assessment.amount, currency=assessment.currency,
+            velocity_data_complete=True, velocity_debit_count=count, velocity_debit_amount=total,
+        )
+        result = evaluate_rules(context, rules)
+        daily_failure = next((match for match in result.reasons if match.code in (
+            "DAILY_AMOUNT_LIMIT_EXCEEDED", "DAILY_VELOCITY_LIMIT_EXCEEDED"
+        )), None)
+        if daily_failure:
+            decision = DecisionType.REJECT
+            reason_code = daily_failure.code
+            reason = daily_failure.message
+        else:
+            reserve_quota(transaction_id=assessment.transaction_id, account_id=assessment.source_account_id,
+                          amount=assessment.amount, now=decided_at)
     item.state = ReviewState.DECIDED
     item.decided_at = decided_at
     item.save(update_fields=["state", "decided_at"])
@@ -109,7 +145,7 @@ def decide_review_item(*, actor, item_id: UUID, decision: str, reason: str) -> M
         event_type=EventType.MANUAL_DECISION,
         decision=decision,
         actor=actor.username,
-        reason_code=f"MANUAL_{decision}",
+        reason_code=reason_code,
         reason_message=reason,
         rule_snapshot=None,
         correlation_id=get_correlation_id() or "",

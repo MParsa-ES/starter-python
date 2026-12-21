@@ -60,9 +60,10 @@ function ConsoleRoutes() {
   }, []);
 
   const navigate = useCallback((nextPath: string) => {
-    const normalized = normalizePath(nextPath);
-    if (normalized !== normalizePath(window.location.pathname)) {
-      window.history.pushState(null, "", normalized);
+    const target = new URL(nextPath, window.location.origin);
+    const normalized = normalizePath(target.pathname);
+    if (normalized !== normalizePath(window.location.pathname) || (target.search && target.search !== window.location.search)) {
+      window.history.pushState(null, "", normalized + target.search);
     }
     setPath(normalized);
   }, []);

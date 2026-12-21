@@ -5,6 +5,7 @@ from assessments.history_views import (
     TransactionDecisionHistoryView,
 )
 from assessments.views import (
+    DecisionExplanationSummaryView,
     DecisionExplanationView,
     RiskAssessmentCreateAPIView,
     RiskAssessmentDetailAPIView,
@@ -25,6 +26,11 @@ urlpatterns = [
         "risk-assessments/<uuid:decision_id>/reasons",
         DecisionExplanationView.as_view(),
         name="decision-explanations",
+    ),
+    path(
+        "risk-assessments/<uuid:decision_id>/explanation",
+        DecisionExplanationSummaryView.as_view(),
+        name="decision-explanation-summary",
     ),
     path(
         "transactions/<uuid:transaction_id>/decisions",

@@ -133,6 +133,31 @@ def test_review_assessment_auto_enqueues_and_full_operator_lifecycle(
     assert events[1].correlation_id == "manual-review-cid-1"
 
 
+def test_manual_approval_rejects_when_daily_quota_is_reserved(payment_client, operator_client):
+    from unittest.mock import patch
+
+    from django.utils import timezone
+
+    from assessments.quota import reserve_quota
+
+    assessment = _create_review_assessment(payment_client)
+    RiskRule.objects.create(
+        name="Daily quota", type="AMOUNT_LIMIT", enabled=True,
+        parameters={"max_amount": 10000000, "max_daily_count": 1},
+    )
+    reserve_quota(transaction_id=uuid.uuid4(), account_id=SOURCE_ACCOUNT_ID, amount=1, now=timezone.now())
+    item = ManualReviewItem.objects.get(transaction_id=assessment["transaction_id"])
+    assert operator_client.post(f"{QUEUE_URL}/{item.pk}/claim").status_code == 200
+    with patch("assessments.ledger_events.velocity_data_is_complete", return_value=True):
+        response = operator_client.post(
+            f"{QUEUE_URL}/{item.pk}/decision", {"decision": "APPROVE", "reason": "Verified"}, format="json"
+        )
+    assert response.status_code == 200
+    event = DecisionEvent.objects.get(assessment_id=assessment["decision_id"], event_type=EventType.MANUAL_DECISION)
+    assert event.decision == DecisionType.REJECT
+    assert event.reason_code == "DAILY_VELOCITY_LIMIT_EXCEEDED"
+
+
 def test_approve_assessment_does_not_create_review_item(payment_client):
     resp = payment_client.post(
         reverse("risk-assessment-create"),

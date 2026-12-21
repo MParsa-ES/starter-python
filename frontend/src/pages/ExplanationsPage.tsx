@@ -6,6 +6,7 @@ import { ProblemDetails } from "../components/ProblemDetails";
 import type { ProblemDetailsBody } from "../api/problem";
 
 type Explanation = components["schemas"]["DecisionExplanation"];
+type Summary = components["schemas"]["DecisionExplanationSummary"];
 
 type ExplanationsPageProps = {
   onNavigate?: (path: string) => void;
@@ -20,10 +21,14 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [problem, setProblem] = useState<ProblemDetailsBody | null>(null);
   const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [summary, setSummary] = useState<Summary | null>(null);
 
   const activeToken = session?.accessToken ?? manualToken;
 
   async function load(id: string, next?: string) {
+    if (loading) return;
+    setLoading(true);
     setProblem(null);
     setMessage("");
     try {
@@ -49,11 +54,35 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
         setProblem({ title: body?.title ?? "Could not retrieve reasons", status: res.response.status, ...body });
         return;
       }
+      if (!next) {
+        let detail = await api.GET("/risk-assessments/{decision_id}/explanation", {
+          headers,
+          params: { path: { decision_id: id } },
+        });
+        if (detail.response.status === 401 && isAuthenticated) {
+          const fresh = await refreshAccessToken();
+          if (fresh) {
+            headers = { Authorization: `Bearer ${fresh}` };
+            detail = await api.GET("/risk-assessments/{decision_id}/explanation", {
+              headers,
+              params: { path: { decision_id: id } },
+            });
+          }
+        }
+        if (detail.error || !detail.data) {
+          const body = detail.error as Partial<ProblemDetailsBody> | undefined;
+          setProblem({ title: body?.title ?? "Could not retrieve decision", status: detail.response.status, ...body });
+          return;
+        }
+        setSummary(detail.data);
+      }
       setLoadedId(id);
       setItems((previous) => (next ? [...(previous ?? []), ...res.data.items] : res.data.items));
       setCursor(res.data.next_cursor);
     } catch {
       setMessage("Could not connect to the server.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -61,6 +90,7 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
     event.preventDefault();
     setItems(null);
     setCursor(null);
+    setSummary(null);
     void load(decisionId.trim());
   }
 
@@ -92,26 +122,42 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
             <input
               type="password"
               autoComplete="off"
+              disabled={loading}
               value={manualToken}
               onChange={(event) => {
                 setManualToken(event.target.value);
                 setItems(null);
                 setCursor(null);
+                setSummary(null);
               }}
             />
           </label>
         )}
         <label>
           Decision ID
-          <input dir="ltr" required value={decisionId} onChange={(event) => setDecisionId(event.target.value)} />
+          <input dir="ltr" required disabled={loading} value={decisionId} onChange={(event) => setDecisionId(event.target.value)} />
         </label>
-        <button type="submit" disabled={!activeToken}>
-          Load reasons
+        <button type="submit" disabled={!activeToken || loading}>
+          {loading ? "Loading reasons…" : "Load reasons"}
         </button>
       </form>
 
       {problem && <ProblemDetails problem={problem} />}
       {message && <p role="status" className="badge err">{message}</p>}
+      {summary && (
+        <section className="hint-box">
+          <p>Initial decision: <strong>{summary.decision}</strong></p>
+          <p>Evaluated at: {summary.evaluated_at}</p>
+          <p>Transaction ID: <code>{summary.transaction_id}</code></p>
+          <p>These reasons and rule revisions were recorded at evaluation time.</p>
+          <a href={`/history?transaction_id=${encodeURIComponent(summary.transaction_id)}`} onClick={(event) => {
+            if (onNavigate && isAuthenticated) {
+              event.preventDefault();
+              onNavigate(`/history?transaction_id=${encodeURIComponent(summary.transaction_id)}`);
+            }
+          }}>View transaction timeline</a>
+        </section>
+      )}
       {items && items.length === 0 && <p className="hint-box">No reasons have been recorded.</p>}
       {items?.map((item, index) => (
         <section className="rule-item" key={`${item.code}-${index}`}>
@@ -126,7 +172,7 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
         </section>
       ))}
       {cursor && (
-        <button type="button" className="btn-secondary" onClick={() => void load(loadedId, cursor)}>
+        <button type="button" className="btn-secondary" disabled={loading} onClick={() => void load(loadedId, cursor)}>
           More reasons
         </button>
       )}

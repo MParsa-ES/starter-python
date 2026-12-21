@@ -101,6 +101,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/risk-assessments/{decision_id}/explanation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve the recorded initial decision */
+        get: operations["getDecisionExplanationSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/risk-assessments/{decision_id}/reasons": {
         parameters: {
             query?: never;
@@ -464,6 +481,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        DecisionExplanationSummary: {
+            /** Format: uuid */
+            decision_id: string;
+            /** Format: uuid */
+            transaction_id: string;
+            /** @enum {string} */
+            decision: "APPROVE" | "REVIEW" | "REJECT";
+            /** Format: date-time */
+            evaluated_at: string;
+        };
         DecisionExplanation: {
             code: string;
             message: string;
@@ -559,6 +586,8 @@ export interface components {
             occurred_at: string;
         };
         DecisionEvent: {
+            /** @description Revision recorded with the event, when available. */
+            rule_revision?: number | null;
             /** Format: uuid */
             event_id: string;
             /** Format: uuid */
@@ -1017,6 +1046,31 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDecisionExplanationSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded initial decision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionExplanationSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listDecisionExplanations: {

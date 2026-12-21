@@ -154,6 +154,25 @@ services:
       s4-rsk:
         condition: service_healthy
 
+  s4-rsk-quota-worker:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - s4_rsk/.env
+    volumes:
+      - .:/app
+    environment:
+      POSTGRES_HOST: s4-rsk-db
+      POSTGRES_PORT: 5432
+      S3_PAY_BASE_URL: ${S3_PAY_BASE_URL:-http://s3-pay:8083}
+    entrypoint: []
+    command: ["python", "s4_rsk/manage.py", "reconcile_quota", "--loop"]
+    depends_on:
+      s4-rsk-db:
+        condition: service_healthy
+      s4-rsk:
+        condition: service_healthy
+
   s4-rsk-frontend:
     build:
       context: ./frontend
