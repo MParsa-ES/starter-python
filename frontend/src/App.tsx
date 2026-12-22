@@ -43,7 +43,8 @@ function readPath() {
 }
 
 function ConsoleRoutes() {
-  const [path, setPath] = useState(readPath);
+  const [route, setRoute] = useState(() => readPath() + window.location.search);
+  const path = route.split("?", 1)[0];
 
   useEffect(() => {
     const onPopState = () => {
@@ -52,7 +53,7 @@ function ConsoleRoutes() {
       if (normalizePath(pathname) === "/") {
         window.history.replaceState(window.history.state, "", `${next}${search}${hash}`);
       }
-      setPath(next);
+      setRoute(next + search);
     };
     onPopState();
     window.addEventListener("popstate", onPopState);
@@ -65,7 +66,7 @@ function ConsoleRoutes() {
     if (normalized !== normalizePath(window.location.pathname) || (target.search && target.search !== window.location.search)) {
       window.history.pushState(null, "", normalized + target.search);
     }
-    setPath(normalized);
+    setRoute(normalized + window.location.search);
   }, []);
 
   function renderPage() {
@@ -102,7 +103,7 @@ function ConsoleRoutes() {
 
   return (
     <AppShell currentPath={path} onNavigate={navigate}>
-      <PageBoundary key={path}>
+      <PageBoundary key={route}>
         <Suspense fallback={<p role="status">Loading page…</p>}>
           {renderPage()}
         </Suspense>

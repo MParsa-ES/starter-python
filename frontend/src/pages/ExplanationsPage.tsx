@@ -15,7 +15,9 @@ type ExplanationsPageProps = {
 export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
   const { session, isAuthenticated, refreshAccessToken } = useAuth();
   const [manualToken, setManualToken] = useState("");
-  const [decisionId, setDecisionId] = useState("");
+  const [decisionId, setDecisionId] = useState(
+    () => new URLSearchParams(window.location.search).get("decision_id")?.trim() ?? "",
+  );
   const [loadedId, setLoadedId] = useState("");
   const [items, setItems] = useState<Explanation[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -86,11 +88,18 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
     }
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  function clearResults() {
     setItems(null);
     setCursor(null);
     setSummary(null);
+    setProblem(null);
+    setMessage("");
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (loading || !decisionId.trim() || !activeToken.trim()) return;
+    clearResults();
     void load(decisionId.trim());
   }
 
@@ -126,18 +135,25 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
               value={manualToken}
               onChange={(event) => {
                 setManualToken(event.target.value);
-                setItems(null);
-                setCursor(null);
-                setSummary(null);
+                clearResults();
               }}
             />
           </label>
         )}
         <label>
           Decision ID
-          <input dir="ltr" required disabled={loading} value={decisionId} onChange={(event) => setDecisionId(event.target.value)} />
+          <input
+            dir="ltr"
+            required
+            disabled={loading}
+            value={decisionId}
+            onChange={(event) => {
+              setDecisionId(event.target.value);
+              clearResults();
+            }}
+          />
         </label>
-        <button type="submit" disabled={!activeToken || loading}>
+        <button type="submit" disabled={!activeToken.trim() || !decisionId.trim() || loading}>
           {loading ? "Loading reasons…" : "Load reasons"}
         </button>
       </form>
@@ -151,6 +167,7 @@ export function ExplanationsPage({ onNavigate }: ExplanationsPageProps = {}) {
           <p>Transaction ID: <code>{summary.transaction_id}</code></p>
           <p>These reasons and rule revisions were recorded at evaluation time.</p>
           <a href={`/history?transaction_id=${encodeURIComponent(summary.transaction_id)}`} onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
             if (onNavigate && isAuthenticated) {
               event.preventDefault();
               onNavigate(`/history?transaction_id=${encodeURIComponent(summary.transaction_id)}`);

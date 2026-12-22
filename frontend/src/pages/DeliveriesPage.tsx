@@ -40,7 +40,7 @@ function DeliveryList() {
     return token ? send({ Authorization: `Bearer ${token}` }) : result;
   }
 
-  async function load(status: Filter, cursor?: string, signal?: AbortSignal) {
+  function load(status: Filter, cursor?: string) {
     setBusy(true);
     setProblem(null);
     setNotice("");
@@ -48,6 +48,10 @@ function DeliveryList() {
       setItems([]);
       setNext(null);
     }
+    return fetchPage(status, cursor);
+  }
+
+  async function fetchPage(status: Filter, cursor?: string, signal?: AbortSignal) {
     try {
       const query = { limit: 25, ...(status === "ALL" ? {} : { status }), ...(cursor ? { cursor } : {}) };
       const res = await authorized(headers => api.GET("/deliveries", { headers, params: { query }, signal }));
@@ -66,7 +70,7 @@ function DeliveryList() {
     }
   }
 
-  const initialLoad = useEffectEvent((signal: AbortSignal) => void load("ALL", undefined, signal));
+  const initialLoad = useEffectEvent((signal: AbortSignal) => void fetchPage("ALL", undefined, signal));
   useEffect(() => {
     const controller = new AbortController();
     initialLoad(controller.signal);
@@ -124,7 +128,7 @@ function DeliveryList() {
       <h2>Deliveries ({items.length})</h2>
       {busy && <p role="status">Loading…</p>}
       {!busy && !problem && !items.length && !next && <p className="hint-box">No deliveries match the selected status.</p>}
-      {!!items.length && <div className="table-wrap">
+      {!!items.length && <div className="table-wrap" role="region" aria-label="Decision deliveries" tabIndex={0}>
         <table className="data-table">
           <thead><tr><th>Status</th><th>Identifiers</th><th>Attempts</th><th>Last error</th><th>Created at (UTC)</th><th>Action</th></tr></thead>
           <tbody>{items.map(row => <tr key={row.delivery_id}>

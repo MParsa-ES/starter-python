@@ -33,7 +33,11 @@ it("appends cursor pages and resets the cursor on filter change", async () => {
     .mockResolvedValueOnce(page([{ ...failed, delivery_id: "d", status: "DELIVERED", last_error: "" }]))
     .mockResolvedValueOnce(page([]));
   render(<DeliveriesPage onNavigate={vi.fn()} />);
-  fireEvent.click(await screen.findByText("Load more"));
+  const region = await screen.findByRole("region", { name: "Decision deliveries" });
+  expect(region).toHaveAttribute("tabindex", "0");
+  region.focus();
+  expect(region).toHaveFocus();
+  fireEvent.click(screen.getByText("Load more"));
   await screen.findByText("DELIVERED");
   expect(screen.getAllByText("Retry")).toHaveLength(1);
   expect(mocks.GET.mock.calls[1][1].params.query.cursor).toBe("next");

@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
+import { InitialReasonsButton } from "../components/InitialReasonsButton";
 import { toProblemDetails } from "../api/helpers";
 import type { ProblemDetailsBody } from "../api/problem";
 import type { components } from "../api/schema";
@@ -371,6 +372,7 @@ export function AssessmentsPage({ onNavigate }: AssessmentsPageProps) {
                     </td>
                     <td className="mono-cell">{item.evaluated_at}</td>
                     <td>
+                      <InitialReasonsButton decisionId={item.decision_id} onNavigate={onNavigate} />
                       <button
                         type="button"
                         className="btn-secondary"
