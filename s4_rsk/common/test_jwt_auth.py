@@ -5,7 +5,9 @@ import pytest
 from django.conf import settings
 from django.contrib.auth.models import Group
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import AccessToken
+from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
+
+from rules.models import RiskRule
 
 
 @pytest.mark.django_db
@@ -72,3 +74,36 @@ def test_expired_and_wrong_audience_tokens_are_rejected(django_user_model):
     token = jwt.encode(wrong_audience.payload, settings.JWT_SIGNING_KEY, algorithm="HS256")
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
     assert client.get("/api/v1/risk-rules").status_code == 401
+
+
+@pytest.mark.django_db
+def test_invalid_tokens_cannot_create_rules_or_disclose_failure_details(django_user_model):
+    user = django_user_model.objects.create_user("jwt-attack-manager")
+    user.groups.add(Group.objects.create(name="manager"))
+    valid = AccessToken.for_user(user)
+    expired = AccessToken.for_user(user)
+    expired.set_exp(lifetime=timedelta(seconds=-1))
+    wrong_issuer = AccessToken.for_user(user)
+    wrong_issuer["iss"] = "untrusted-issuer"
+    encoded = str(valid)
+    header, payload, signature = encoded.split(".")
+    tampered_payload = payload[:-1] + ("A" if payload[-1] != "A" else "B")
+    tokens = [
+        None,
+        str(expired),
+        f"{header}.{tampered_payload}.{signature}",
+        jwt.encode(valid.payload, key="", algorithm="none"),
+        str(RefreshToken.for_user(user)),
+        jwt.encode(wrong_issuer.payload, settings.JWT_SIGNING_KEY, algorithm="HS256"),
+    ]
+    client = APIClient()
+    for token in tokens:
+        client.credentials(**({"HTTP_AUTHORIZATION": f"Bearer {token}"} if token else {}))
+        response = client.post(
+            "/api/v1/risk-rules",
+            {"name": "attack", "type": "AMOUNT_LIMIT", "parameters": {"max_amount": 100}},
+            format="json",
+        )
+        assert response.status_code == 401
+        assert response.json()["detail"] == "Authentication credentials are missing or invalid."
+        assert not RiskRule.objects.exists()
