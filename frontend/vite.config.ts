@@ -11,6 +11,9 @@ export default defineConfig({
   },
   server: {
     // The backend address stays out of the code: the browser calls /api and Vite forwards it.
-    proxy: { '/api': 'http://localhost:8084' },
+    proxy: {
+      '/api/probes': { target: 'http://localhost:8084', rewrite: path => path.replace(/^\/api\/probes/, '') },
+      '/api': 'http://localhost:8084',
+    },
   },
 })

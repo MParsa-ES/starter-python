@@ -45,7 +45,7 @@ async function measure(dir) {
       a['total-blocking-time'].numericValue,a['cumulative-layout-shift'].numericValue];
     if (!values.every(Number.isFinite)) throw Error('Incomplete audit');
     const rows = a['network-requests'].details.items.filter(r=>r.url.startsWith(origin+'/') || r.url.startsWith(api+'/'))
-      .map(r=>({name:new URL(r.url).pathname.split('/').pop(),api:r.url.startsWith(api+'/'),status:r.statusCode,
+      .map(r=>({name:new URL(r.url).pathname.split('/').pop(),api:r.url.startsWith(api+'/') || r.url.startsWith(origin+'/api/probes/'),status:r.statusCode,
         start:r.rendererStartTime ?? r.networkRequestTime ?? r.startTime,end:r.networkEndTime ?? r.endTime}));
     for (const p of ['health','ready']) {
       if (!rows.some(r=>r.api && r.name===p && r.status===200)) throw Error(`Missing successful ${p} request`);
