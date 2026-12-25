@@ -57,9 +57,10 @@ not considered complete.
 - Manager, operator, analyst and payment-service permissions come from the
   authenticated user's groups. S4 signs outgoing S3 callbacks with RS256;
   its public key is exposed through JWKS.
-- The intended response for access to another caller's protected object is 404
-  to avoid disclosing its existence. Applicability and consistent enforcement
-  across S4 endpoints remain to be verified in RSK-58; role-wide access to
+- The current response when another operator attempts to decide a claimed review
+  item is 403: operators can already list the review queue, so the response
+  does not newly disclose the item's existence. Consistent enforcement across
+  applicable endpoints remains to be verified in RSK-58; role-wide access to
   operational records is distinct from customer ownership.
 
 ## Accepted risks and open items
