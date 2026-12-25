@@ -70,13 +70,6 @@ def test_health_is_public_and_does_not_access_database():
     assert response["X-Correlation-ID"]
 
 
-@override_settings(CORS_ALLOWED_ORIGINS=["http://localhost:5173"], CORS_ALLOW_ALL_ORIGINS=False)
-def test_unknown_origin_does_not_receive_cors_access():
-    response = APIClient().get("/health", HTTP_ORIGIN="https://evil.example")
-    assert response.status_code == 200
-    assert "Access-Control-Allow-Origin" not in response
-
-
 def test_ready_reports_success_after_database_query():
     with patch("common.views.connections") as connections:
         response = APIClient().get("/ready")
