@@ -116,7 +116,7 @@ def rfc9457_exception_handler(exc, context):
             code = "VALIDATION_ERROR"
             title = "Invalid or incomplete input"
             type_slug = "validation-error"
-            detail = str(response.data)
+            detail = "One or more input fields are invalid."
         elif isinstance(exc, (NotAuthenticated, AuthenticationFailed)):
             code = "UNAUTHORIZED"
             title = "Authentication required or failed"
