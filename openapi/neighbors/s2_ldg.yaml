@@ -46,18 +46,18 @@ paths:
                 $ref: '#/components/schemas/EntryPage'
               example:
                 items:
-                  - id: 0192f5a0-1111-7000-8000-000000000001
+                  - entry_id: 0192f5a0-1111-7000-8000-000000000001
                     account_id: 0192f5a0-5555-7aaa-8bbb-0123456789ab
                     direction: DEBIT
                     amount: 1500000
                     currency: IRR
-                    occurred_at: '2026-10-24T08:00:00Z'
-                  - id: 0192f5a0-1111-7000-8000-000000000002
+                    posted_at: '2026-10-24T08:00:00Z'
+                  - entry_id: 0192f5a0-1111-7000-8000-000000000002
                     account_id: 0192f5a0-5555-7aaa-8bbb-0123456789ab
                     direction: DEBIT
                     amount: 700000
                     currency: IRR
-                    occurred_at: '2026-10-24T08:10:00Z'
+                    posted_at: '2026-10-24T08:10:00Z'
                 next_cursor: null
         '404':
           description: The account does not exist (`NOT_FOUND`).
@@ -89,14 +89,14 @@ components:
   schemas:
     Entry:
       type: object
-      required: [id, account_id, direction, amount, occurred_at]
+      required: [entry_id, account_id, direction, amount, posted_at]
       properties:
-        id: { type: string, format: uuid }
+        entry_id: { type: string, format: uuid }
         account_id: { type: string, format: uuid }
         direction: { type: string, enum: [DEBIT, CREDIT] }
         amount: { type: integer, minimum: 1 }
         currency: { type: string, enum: [IRR] }
-        occurred_at: { type: string, format: date-time }
+        posted_at: { type: string, format: date-time }
     EntryPage:
       type: object
       required: [items, next_cursor]

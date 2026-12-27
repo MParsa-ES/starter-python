@@ -98,6 +98,7 @@ class TestRiskAssessmentCreateAPI:
         assert response.json()["code"] == "SERVICE_UNAVAILABLE"
         assert response.json()["correlation_id"] == "session09-s4-database-outage"
 
+    @pytest.mark.usefixtures("approval_policy")
     def test_create_internal_assessment_success_persists_records(
         self, api_client: APIClient, valid_internal_payload: dict
     ):
@@ -316,6 +317,7 @@ class TestRiskAssessmentDetailAPI:
     Tests for GET /api/v1/risk-assessments/{decision_id} (US-01A).
     """
 
+    @pytest.mark.usefixtures("approval_policy")
     def test_retrieve_existing_internal_assessment_returns_200(
         self, api_client: APIClient, valid_internal_payload: dict
     ):
@@ -357,6 +359,7 @@ class TestRiskAssessmentIntegration:
     Integration tests verifying end-to-end API workflows and PostgreSQL database constraints.
     """
 
+    @pytest.mark.usefixtures("approval_policy")
     def test_integration_full_external_assessment_create_and_retrieve_lifecycle(
         self, api_client: APIClient, valid_external_payload: dict
     ):
@@ -425,6 +428,7 @@ class TestRiskAssessmentIntegration:
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures("healthy_ledger")
 class TestRiskAssessmentRuleEngine:
     """
     Tests for US-01B Core Rule Engine evaluation and snapshot persistence.
@@ -453,10 +457,8 @@ class TestRiskAssessmentRuleEngine:
 
         assert response.status_code == 201
         body = response.json()
-        assert body["decision"] == DecisionType.APPROVE
-        assert body["reasons"] == [
-            {"code": "NO_RULE_MATCHED", "message": "No blocking rule matched"}
-        ]
+        assert body["decision"] == DecisionType.REVIEW
+        assert [r["code"] for r in body["reasons"]] == ["NO_ACTIVE_RULES"]
 
     def test_amount_equal_to_max_amount_is_approved_and_above_is_rejected(
         self, api_client: APIClient, valid_internal_payload: dict

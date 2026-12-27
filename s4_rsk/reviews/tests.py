@@ -152,12 +152,15 @@ def test_manual_approval_rejects_when_daily_quota_is_reserved(payment_client, op
         response = operator_client.post(
             f"{QUEUE_URL}/{item.pk}/decision", {"decision": "APPROVE", "reason": "Verified"}, format="json"
         )
-    assert response.status_code == 200
-    event = DecisionEvent.objects.get(assessment_id=assessment["decision_id"], event_type=EventType.MANUAL_DECISION)
-    assert event.decision == DecisionType.REJECT
-    assert event.reason_code == "DAILY_VELOCITY_LIMIT_EXCEEDED"
+    assert response.status_code == 409
+    assert response.json()["code"] == "DAILY_VELOCITY_LIMIT_EXCEEDED"
+    item.refresh_from_db()
+    assert item.state == ReviewState.CLAIMED
+    assert not DecisionEvent.objects.filter(assessment=item.assessment, event_type=EventType.MANUAL_DECISION).exists()
+    assert not hasattr(item.assessment, "delivery")
 
 
+@pytest.mark.usefixtures("approval_policy")
 def test_approve_assessment_does_not_create_review_item(payment_client):
     resp = payment_client.post(
         reverse("risk-assessment-create"),
@@ -354,3 +357,28 @@ def test_concurrent_claim_allows_only_one_operator(payment_client, operator, sec
     item.refresh_from_db()
     assert item.state == ReviewState.CLAIMED
     assert item.claimed_by_id in {operator.pk, second_operator.pk}
+
+
+def test_stale_claim_and_manual_approval_with_consumer_offline(payment_client, operator_client, second_operator):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from assessments.models import DailyQuotaReservation
+
+    assessment = _create_review_assessment(payment_client)
+    RiskRule.objects.create(name="Daily", type="AMOUNT_LIMIT", enabled=True,
+                            parameters={"max_amount": 10000000, "max_daily_count": 1})
+    item = ManualReviewItem.objects.get(transaction_id=assessment["transaction_id"])
+    path = f"{QUEUE_URL}/{item.pk}"
+    assert operator_client.post(f"{path}/claim").status_code == 200
+    ManualReviewItem.objects.filter(pk=item.pk).update(claimed_at=timezone.now() - timedelta(hours=1))
+    other = _auth_client(second_operator)
+    assert other.get(QUEUE_URL).data["items"][0]["reclaimable"]
+    assert other.post(f"{path}/claim").status_code == 200
+    body = {"decision": "APPROVE", "reason": "Verified external records"}
+    assert operator_client.post(f"{path}/decision", body, format="json").status_code == 403
+    assert other.post(f"{path}/decision", body, format="json").status_code == 200
+    assert DailyQuotaReservation.objects.filter(transaction_id=item.transaction_id).exists()
+    assert DecisionEvent.objects.filter(assessment=item.assessment,
+                                        reason_code="MANUAL_APPROVE_INCOMPLETE_VELOCITY").exists()

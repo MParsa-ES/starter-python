@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework import status
 
 from assessments.models import DecisionEvent, DecisionType, EventType, RiskAssessment
+from blocklist.selectors import matches_registry
 from common.exceptions import LabBankAPIException
 from common.middleware import get_correlation_id
 from deliveries.services import schedule_manual_decision_delivery
@@ -34,11 +35,11 @@ def enqueue_review_item(*, assessment: RiskAssessment) -> ManualReviewItem:
 
 @transaction.atomic
 def claim_review_item(*, actor, item_id: UUID) -> ManualReviewItem:
-    """Atomically claim an OPEN review item; rejects already claimed or decided items with 409."""
+    """Atomically claim an open item or take over a stale claim."""
     _check_operator(actor)
 
     item = ManualReviewItem.objects.select_for_update().get(pk=item_id)
-    if item.state != ReviewState.OPEN:
+    if item.state != ReviewState.OPEN and not item.reclaimable:
         raise LabBankAPIException(
             code="CONFLICT",
             title="Resource conflict",
@@ -109,14 +110,18 @@ def decide_review_item(*, actor, item_id: UUID, decision: str, reason: str) -> M
         assessment = item.assessment
         lock_account(assessment.source_account_id)
         decided_at = timezone.now()
+        if matches_registry(
+            assessment.source_account_id, assessment.destination_account_id, assessment.destination_iban
+        ):
+            raise LabBankAPIException(
+                code="BLOCKLIST_MATCH", title="Blocked identifier", detail="An identifier is on the active blocklist.",
+                status_code=status.HTTP_409_CONFLICT, type_slug="conflict",
+            )
         rules = [rule for rule in list_active_rules(as_of=decided_at)
                  if any(key in rule.parameters for key in ("max_daily_amount", "max_daily_count"))]
         if rules and not velocity_data_is_complete(now=decided_at):
-            raise LabBankAPIException(
-                code="VELOCITY_DATA_INCOMPLETE", title="Daily quota unavailable",
-                detail="Cannot approve until daily quota history is complete.",
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, type_slug="service-unavailable",
-            )
+            # Keep the override visible in history and enforce all known debits and reservations.
+            reason_code = "MANUAL_APPROVE_INCOMPLETE_VELOCITY"
         count, total = quota_totals(assessment.source_account_id, decided_at)
         context = EvaluationContext(
             transaction_id=assessment.transaction_id, transfer_type=assessment.transfer_type,
@@ -129,12 +134,12 @@ def decide_review_item(*, actor, item_id: UUID, decision: str, reason: str) -> M
             "DAILY_AMOUNT_LIMIT_EXCEEDED", "DAILY_VELOCITY_LIMIT_EXCEEDED"
         )), None)
         if daily_failure:
-            decision = DecisionType.REJECT
-            reason_code = daily_failure.code
-            reason = daily_failure.message
-        else:
-            reserve_quota(transaction_id=assessment.transaction_id, account_id=assessment.source_account_id,
-                          amount=assessment.amount, now=decided_at)
+            raise LabBankAPIException(
+                code=daily_failure.code, title="Daily quota exceeded", detail=daily_failure.message,
+                status_code=status.HTTP_409_CONFLICT, type_slug="conflict",
+            )
+        reserve_quota(transaction_id=assessment.transaction_id, account_id=assessment.source_account_id,
+                      amount=assessment.amount, now=decided_at)
     item.state = ReviewState.DECIDED
     item.decided_at = decided_at
     item.save(update_fields=["state", "decided_at"])

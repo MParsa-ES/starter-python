@@ -14,6 +14,7 @@ from assessments.ledger_events import process_entry_posted
 from assessments.models import DailyQuotaReservation
 from assessments.quota import quota_totals, reserve_quota
 from assessments.services import evaluate_and_persist_assessment
+from integrations.ledger_client import STATUS_OK, LedgerHistory
 from integrations.payment_status import PaymentStatus, PaymentStatusUnavailable
 from rules.models import RiskRule
 
@@ -32,7 +33,7 @@ def test_concurrent_transfers_cannot_both_reserve_last_daily_slot():
             return evaluate_and_persist_assessment(
                 transaction_id=uuid4(), transfer_type="INTERNAL", source_account_id=account_id,
                 destination_account_id=uuid4(), amount=10, currency="IRR", occurred_at=timezone.now(),
-                ledger_history_prefetched=True,
+                ledger_history_prefetched=True, ledger_history=LedgerHistory(STATUS_OK),
             ).decision
         finally:
             close_old_connections()
@@ -86,11 +87,11 @@ def test_reconciliation_only_accepts_agreed_final_statuses(status, amount, expec
 
 
 @pytest.mark.django_db
-def test_unsettled_reservation_carries_over_to_next_day():
+def test_unsettled_reservation_does_not_carry_over_to_next_day():
     now = timezone.now()
     account_id = uuid4()
     reserve_quota(transaction_id=uuid4(), account_id=account_id, amount=10, now=now - timedelta(days=1))
-    assert quota_totals(account_id, now) == (1, 10)
+    assert quota_totals(account_id, now) == (0, 0)
 
 
 @pytest.mark.django_db

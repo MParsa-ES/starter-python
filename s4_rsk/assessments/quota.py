@@ -1,7 +1,7 @@
 from datetime import UTC
 
 from django.conf import settings
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Sum
 from django.utils import timezone
 
 from assessments.models import DailyQuotaLock, DailyQuotaReservation, VelocityDebitLine, VelocityLedgerEntry
@@ -15,9 +15,9 @@ def lock_account(account_id):
 def quota_totals(account_id, now):
     local_now = now.astimezone(settings.BUSINESS_TIMEZONE)
     day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
-    reservations = DailyQuotaReservation.objects.filter(account_id=account_id).filter(
-        Q(state=DailyQuotaReservation.State.RESERVED)
-        | Q(state=DailyQuotaReservation.State.SETTLED, business_day=local_now.date())
+    reservations = DailyQuotaReservation.objects.filter(
+        account_id=account_id, business_day=local_now.date(),
+        state__in=(DailyQuotaReservation.State.RESERVED, DailyQuotaReservation.State.SETTLED),
     )
     reserved = reservations.aggregate(count=Count("transaction_id"), amount=Sum("amount"))
     reversed_ids = VelocityLedgerEntry.objects.filter(reverses_entry_id__isnull=False).values("reverses_entry_id")

@@ -14,6 +14,7 @@ class BlockedIdentifierSerializer(serializers.ModelSerializer):
             "id",
             "kind",
             "value",
+            "account_id",
             "reason",
             "active",
             "created_by",
@@ -33,6 +34,7 @@ class StrictSerializer(serializers.Serializer):
 
 
 class BlockedIdentifierInputSerializer(StrictSerializer):
+    account_id = serializers.UUIDField(required=False, allow_null=True)
     kind = serializers.ChoiceField(choices=BlockedIdentifier.Kind.choices)
     value = serializers.CharField(max_length=26, trim_whitespace=False, validators=[validate_iranian_iban])
     reason = serializers.CharField(min_length=1, max_length=255)

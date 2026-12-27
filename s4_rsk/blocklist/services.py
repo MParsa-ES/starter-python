@@ -27,6 +27,7 @@ def create_blocked_identifier(
     kind: str,
     value: str,
     reason: str,
+    account_id: UUID | None = None,
 ) -> BlockedIdentifier:
     """Block an identifier, raises 409 CONFLICT if an active record already exists"""
     _check_actor(actor)
@@ -45,6 +46,7 @@ def create_blocked_identifier(
             return BlockedIdentifier.objects.create(
                 kind=kind,
                 value=value,
+                account_id=account_id,
                 reason=reason,
                 active=True,
                 created_by=actor,

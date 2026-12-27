@@ -14,6 +14,14 @@ from rest_framework.views import exception_handler
 from .middleware import get_correlation_id
 
 
+def _error_detail(data):
+    if isinstance(data, dict):
+        return " ".join(f"{key}: {_error_detail(value)}" for key, value in data.items())
+    if isinstance(data, (tuple, list)):
+        return " ".join(_error_detail(value) for value in data)
+    return str(data)
+
+
 class LabBankAPIException(Exception):
     """Base domain exception for custom S4-RSK RFC 9457 errors (e.g., 409 CONFLICT)."""
 
@@ -116,7 +124,7 @@ def rfc9457_exception_handler(exc, context):
             code = "VALIDATION_ERROR"
             title = "Invalid or incomplete input"
             type_slug = "validation-error"
-            detail = str(response.data)
+            detail = _error_detail(response.data)
         elif isinstance(exc, (NotAuthenticated, AuthenticationFailed)):
             code = "UNAUTHORIZED"
             title = "Authentication required or failed"
@@ -136,7 +144,7 @@ def rfc9457_exception_handler(exc, context):
             code = getattr(exc, "default_code", "ERROR").upper()
             title = "Request could not be processed"
             type_slug = "problem"
-            detail = str(response.data)
+            detail = _error_detail(response.data)
 
         problem_body = {
             "type": f"https://errors.labbank.example/{type_slug}",

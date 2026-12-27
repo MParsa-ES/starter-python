@@ -18,7 +18,7 @@ import os
 import random
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from urllib.parse import quote
 from uuid import UUID
 
@@ -86,13 +86,14 @@ def _parse_entry(raw: dict) -> LedgerEntry:
             raise ValueError("amount must be a positive integer")
         if raw["direction"] != "DEBIT":
             raise ValueError("entry must be a debit")
-        UUID(str(raw["id"]))
+        entry_id = raw["entry_id"] if "entry_id" in raw else raw["id"]
+        UUID(str(entry_id))
         UUID(str(raw["account_id"]))
-        occurred_at = datetime.fromisoformat(raw["occurred_at"])
+        occurred_at = datetime.fromisoformat(raw["posted_at"] if "posted_at" in raw else raw["occurred_at"])
         if occurred_at.utcoffset() is None:
             raise ValueError("occurred_at must include a timezone")
         return LedgerEntry(
-            id=str(raw["id"]),
+            id=str(entry_id),
             account_id=str(raw["account_id"]),
             direction=str(raw["direction"]),
             amount=amount,
@@ -132,7 +133,8 @@ class LedgerClient:
 
         with httpx.Client(base_url=self._base_url, timeout=self._timeout, transport=self._transport) as http:
             for _ in range(MAX_PAGES):
-                params = {"direction": "DEBIT", "from": since.isoformat(), "limit": 200}
+                start = since.astimezone(UTC).isoformat().replace("+00:00", "Z")
+                params = {"direction": "DEBIT", "from": start, "limit": 200}
                 if cursor:
                     params["cursor"] = cursor
                 for attempt in range(1, MAX_ATTEMPTS + 1):

@@ -50,7 +50,7 @@ def test_success_returns_parsed_debits_and_sends_the_draft_request():
 
     assert seen["path"] == f"/api/v1/accounts/{ACCOUNT_ID}/entries"
     assert seen["params"]["direction"] == "DEBIT"
-    assert seen["params"]["from"] == "2026-10-24T00:00:00+00:00"
+    assert seen["params"]["from"] == "2026-10-24T00:00:00Z"
     assert seen["correlation"] == "stub-cid-1"
     assert history.status == STATUS_OK
     assert history.forced_decision is None
