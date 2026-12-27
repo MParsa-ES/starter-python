@@ -1,10 +1,7 @@
-annotated-doc==0.0.5
-annotated-types==0.8.0
 anyio==4.15.1
 asgiref==3.12.1
 attrs==26.1.0
 certifi==2026.10.19
-click==8.5.0
 cryptography>=44.0.0
 # Core Framework
 Django==5.1.15
@@ -12,7 +9,6 @@ djangorestframework==3.17.2
 djangorestframework-simplejwt==5.5.1
 # OpenAPI 3.1 Documentation
 drf-spectacular==0.30.0
-fastapi==0.141.1
 h11==0.16.0
 httpcore==1.0.9
 httpx==0.28.1
@@ -25,27 +21,16 @@ jsonschema-specifications==2025.9.1
 # Database
 psycopg==3.3.6
 psycopg-binary==3.3.6
-pydantic==2.13.5
-pydantic_core==2.46.5
 python-json-logger==4.2.0
 PyYAML==6.0.3
 referencing==0.37.0
 rpds-py==2026.9.1
 sqlparse==0.6.0
-starlette==1.7.0
 tenacity==9.2.1
-typing-inspection==0.4.4
 typing_extensions==4.16.0
 uritemplate==4.2.0
 uuid6==2025.0.1
-uvicorn==0.52.4
 
 django-environ
 django-cors-headers>=4.4.0
 gunicorn>=23.0.0
-ruff>=0.6.9
-pytest>=8.3.3
-pytest-django>=4.9.0
-pytest-repeat>=0.9.3
-model-bakery>=1.19.5
-pytest-cov>=5.1.0
