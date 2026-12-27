@@ -3,7 +3,7 @@ import { ProblemDetails } from "../components/ProblemDetails";
 import { readProblem, type ProblemDetailsBody } from "../api/problem";
 import type { components } from "../api/schema";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8084";
+const API_BASE_URL = "/api/probes";
 type Probe = "health" | "ready";
 type Result = {
   ms: number;
