@@ -122,6 +122,17 @@ def test_list_cursor_pagination_and_invalid_filters(manager_client):
     assert bad_active["Content-Type"] == "application/problem+json"
     assert bad_active.data["code"] == "VALIDATION_ERROR"
 
+    too_many = client.get(URL, {"limit": 100000})
+    assert too_many.status_code == 400
+    assert too_many["Content-Type"] == "application/problem+json"
+    assert BlockedIdentifier.objects.count() == 3
+
+    bad_input = "sensitive-unexpected-field"
+    invalid = client.post(URL, {"kind": bad_input, "value": VALID_IBAN_1, "reason": "Invalid"}, format="json")
+    assert invalid.status_code == 400
+    assert bad_input not in str(invalid.data)
+    assert BlockedIdentifier.objects.count() == 3
+
     bad_cursor = client.get(URL, {"cursor": "not-a-valid-cursor"})
     assert bad_cursor.status_code == 404
     assert bad_cursor["Content-Type"] == "application/problem+json"

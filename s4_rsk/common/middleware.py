@@ -1,6 +1,8 @@
 import contextvars
 import logging
 
+from django.core.exceptions import RequestDataTooBig
+from django.http import JsonResponse
 from uuid6 import uuid7
 
 # Context variable to hold correlation_id across the request lifecycle
@@ -43,6 +45,29 @@ class CorrelationIdMiddleware:
             return response
         finally:
             _correlation_id_ctx.reset(token)
+
+
+class RequestBodyLimitMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        try:
+            request.body
+        except RequestDataTooBig:
+            return JsonResponse(
+                {
+                    "type": "https://errors.labbank.example/payload-too-large",
+                    "title": "Request body too large",
+                    "status": 413,
+                    "code": "PAYLOAD_TOO_LARGE",
+                    "detail": "The request body exceeds the allowed size.",
+                    "correlation_id": get_correlation_id(),
+                },
+                status=413,
+                content_type="application/problem+json",
+            )
+        return self.get_response(request)
 
 
 class CorrelationIdLogFilter(logging.Filter):
