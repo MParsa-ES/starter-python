@@ -1,9 +1,5 @@
-import hashlib
-import json
 import uuid
 
-from django.core.serializers.json import DjangoJSONEncoder
-from django.db import transaction
 from django.http import Http404
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework import serializers, status
@@ -14,7 +10,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.exceptions import LabBankAPIException
+from common.idempotency import idempotent_post
 from common.pagination import LabBankCursorPagination
 from common.permissions import CanManageDeliveries
 from common.schema import CORRELATION_HEADERS
@@ -37,16 +33,6 @@ def _parse_status_filter(raw_value: str | None) -> str | None:
     if raw_value in DeliveryStatus.values:
         return raw_value
     raise serializers.ValidationError({"status": f"Must be one of {', '.join(DeliveryStatus.values)}."})
-
-
-def _parse_idempotency_key(request: Request) -> uuid.UUID | None:
-    raw_key = request.headers.get("Idempotency-Key")
-    if raw_key is None:
-        return None
-    try:
-        return uuid.UUID(raw_key)
-    except (ValueError, AttributeError) as exc:
-        raise serializers.ValidationError({"Idempotency-Key": "Must be a UUID."}) from exc
 
 
 @extend_schema(
@@ -133,43 +119,15 @@ class DeliveryRetryView(APIView):
         tags=["Deliveries"],
     )
     def post(self, request: Request, delivery_id: uuid.UUID) -> Response:
-        idempotency_key = _parse_idempotency_key(request)
-        fingerprint = hashlib.sha256(
-            json.dumps(
-                {"action": "retry_delivery", "delivery_id": str(delivery_id)},
-                sort_keys=True,
-                separators=(",", ":"),
-                cls=DjangoJSONEncoder,
-            ).encode("utf-8")
-        ).hexdigest()
-
-        with transaction.atomic():
-            record: DeliveryRetryRequest | None = None
-            if idempotency_key is not None:
-                record, created = DeliveryRetryRequest.objects.get_or_create(
-                    key=idempotency_key,
-                    defaults={"actor": request.user, "fingerprint": fingerprint},
-                )
-                if not created:
-                    record = DeliveryRetryRequest.objects.select_for_update().get(pk=record.pk)
-                    if record.actor_id != request.user.pk or record.fingerprint != fingerprint:
-                        raise LabBankAPIException(
-                            code="IDEMPOTENCY_KEY_REUSED",
-                            title="Conflict",
-                            detail="Idempotency key already used with a different request or caller.",
-                            status_code=status.HTTP_409_CONFLICT,
-                            type_slug="conflict",
-                        )
-                    return Response(record.response, status=status.HTTP_202_ACCEPTED)
-
+        def perform():
             try:
                 delivery = retry_delivery(actor=request.user, delivery_id=delivery_id)
             except Delivery.DoesNotExist as exc:
                 raise Http404(f"Delivery '{delivery_id}' was not found.") from exc
 
-            data = dict(DeliverySerializer(delivery).data)
-            if record is not None:
-                record.response = data
-                record.save(update_fields=["response"])
+            return dict(DeliverySerializer(delivery).data)
 
-            return Response(data, status=status.HTTP_202_ACCEPTED)
+        return idempotent_post(
+            request, model=DeliveryRetryRequest, payload={"action": "retry_delivery", "delivery_id": str(delivery_id)},
+            perform=perform, status_code=status.HTTP_202_ACCEPTED,
+        )

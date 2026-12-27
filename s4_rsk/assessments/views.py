@@ -1,13 +1,10 @@
-import hashlib
-import json
 import uuid
 
-from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
-from rest_framework import serializers, status
+from rest_framework import status
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
@@ -29,6 +26,7 @@ from assessments.services import (
 )
 from common.concurrency import with_db_retry
 from common.exceptions import LabBankAPIException
+from common.idempotency import fingerprint_for, request_key, verify_replay
 from common.pagination import LabBankCursorPagination
 from common.permissions import CanReadDecisionHistory, IsPaymentService
 from common.serializers import ProblemSerializer
@@ -97,31 +95,13 @@ class RiskAssessmentCreateAPIView(APIView):
         tags=["Risk Assessments"],
     )
     def post(self, request: Request) -> Response:
-        raw_key = request.headers.get("Idempotency-Key")
-        idempotency_key: uuid.UUID | None = None
-        if raw_key is not None:
-            try:
-                idempotency_key = uuid.UUID(raw_key)
-            except (ValueError, AttributeError) as exc:
-                raise serializers.ValidationError({"Idempotency-Key": "Must be a UUID."}) from exc
-
-        fingerprint = hashlib.sha256(
-            json.dumps(request.data, sort_keys=True, separators=(",", ":"), cls=DjangoJSONEncoder).encode("utf-8")
-        ).hexdigest()
+        idempotency_key = request_key(request)
+        fingerprint = fingerprint_for(request.data)
 
         if idempotency_key is not None:
             existing = AssessmentCreateRequest.objects.filter(key=idempotency_key).first()
             if existing is not None:
-                if existing.actor_id != request.user.pk or existing.fingerprint != fingerprint:
-                    raise LabBankAPIException(
-                        code="IDEMPOTENCY_KEY_REUSED",
-                        title="Conflict",
-                        detail="Idempotency key already used with a different request payload or caller.",
-                        status_code=status.HTTP_409_CONFLICT,
-                        type_slug="conflict",
-                    )
-                if existing.response is not None:
-                    return Response(existing.response, status=status.HTTP_201_CREATED)
+                return Response(verify_replay(existing, request.user, fingerprint), status=status.HTTP_201_CREATED)
 
         input_serializer = RiskAssessmentRequestSerializer(data=request.data)
         input_serializer.is_valid(raise_exception=True)
@@ -151,23 +131,8 @@ class RiskAssessmentCreateAPIView(APIView):
                                 status_code=status.HTTP_409_CONFLICT,
                                 type_slug="conflict",
                             )
-                        if record.actor_id != request.user.pk or record.fingerprint != fingerprint:
-                            raise LabBankAPIException(
-                                code="IDEMPOTENCY_KEY_REUSED",
-                                title="Conflict",
-                                detail="Idempotency key already used with a different request payload or caller.",
-                                status_code=status.HTTP_409_CONFLICT,
-                                type_slug="conflict",
-                            )
-                        if record.response is None:
-                            raise LabBankAPIException(
-                                code="CONFLICT",
-                                title="Conflict",
-                                detail="A request with this Idempotency-Key is already in progress.",
-                                status_code=status.HTTP_409_CONFLICT,
-                                type_slug="conflict",
-                            )
-                        return Response(record.response, status=status.HTTP_201_CREATED)
+                        data = verify_replay(record, request.user, fingerprint)
+                        return Response(data, status=status.HTTP_201_CREATED)
 
                 assessment = evaluate_and_persist_assessment(
                     **validated_data,
