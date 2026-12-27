@@ -45,6 +45,8 @@ class Delivery(models.Model):
         default=DeliveryStatus.PENDING,
         db_index=True,
     )
+    next_attempt_at = models.DateTimeField(null=True, db_index=True)
+    lease_id = models.UUIDField(null=True)
     attempts = models.PositiveIntegerField(
         default=0,
         help_text="Total outbound HTTP callback attempts made so far.",
