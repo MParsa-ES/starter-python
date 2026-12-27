@@ -106,14 +106,19 @@ def test_inactive_manager_session_is_denied(manager_client, manager):
     assert response.json()["code"] == "UNAUTHORIZED"
 
 
-def test_page_limit_is_capped_at_200(manager_client):
+def test_page_limit_accepts_200_and_rejects_larger_values(manager_client):
     RiskRule.objects.bulk_create(
         [RiskRule(name=f"Rule {i}", type=RiskRule.Type.BLOCKLIST) for i in range(201)]
     )
-    response = manager_client.get(URL, {"limit": 999})
+    response = manager_client.get(URL, {"limit": 200})
     assert response.status_code == 200
     assert len(response.json()["items"]) == 200
     assert response.json()["next_cursor"]
+
+    response = manager_client.get(URL, {"limit": 999})
+    assert response.status_code == 400
+    assert response["Content-Type"].startswith("application/problem+json")
+    assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 def test_cursor_pages_have_no_duplicate_or_missing_rules(manager_client):
