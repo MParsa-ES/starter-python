@@ -70,6 +70,19 @@ def test_health_is_public_and_does_not_access_database():
     assert response["X-Correlation-ID"]
 
 
+@pytest.mark.django_db
+def test_oversized_request_is_rejected_before_creating_a_rule():
+    from rules.models import RiskRule
+
+    response = APIClient().generic(
+        "POST", "/api/v1/risk-rules", b"x" * (1024 * 1024 + 1), content_type="application/json"
+    )
+    assert response.status_code == 413
+    assert response["Content-Type"] == "application/problem+json"
+    assert response.json()["code"] == "PAYLOAD_TOO_LARGE"
+    assert not RiskRule.objects.exists()
+
+
 def test_ready_reports_success_after_database_query():
     with patch("common.views.connections") as connections:
         response = APIClient().get("/ready")
