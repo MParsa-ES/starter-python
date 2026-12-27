@@ -10,6 +10,11 @@ fi
 
 echo "Applying database migrations..."
 python manage.py migrate --noinput
+if [ -n "${S3_TO_S4_SERVICE_PASSWORD:-}" ]; then
+    python manage.py ensure_payment_service
+else
+    echo "S3 login provisioning skipped: S3_TO_S4_SERVICE_PASSWORD is unset." >&2
+fi
 
 echo "Starting S4-RSK service on port ${PORT:-8084}..."
 exec gunicorn -c gunicorn.conf.py config.wsgi:application \

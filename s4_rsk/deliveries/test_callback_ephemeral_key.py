@@ -1,4 +1,4 @@
-"""Verify S4_CALLBACK_EPHEMERAL_KEY is decoupled from DEBUG in settings and callback_auth."""
+"""Only debug deployments can opt in to an ephemeral callback key."""
 
 import os
 import subprocess
@@ -43,8 +43,21 @@ def _run_settings_import(**overrides: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_debug_false_with_ephemeral_flag_generates_rsa_key():
+def test_production_requires_stable_key_even_with_ephemeral_flag():
     res = _run_settings_import(DEBUG="False", S4_CALLBACK_EPHEMERAL_KEY="true")
+    assert res.returncode != 0
+    assert "S4_CALLBACK_PRIVATE_KEY_PEM" in res.stderr
+
+
+@pytest.mark.parametrize("secret", ["POSTGRES_PASSWORD", "S3_TO_S4_SERVICE_PASSWORD"])
+def test_production_rejects_reused_credentials(secret):
+    res = _run_settings_import(**{secret: "distinct-jwt-signing-key-for-settings-test"})
+    assert res.returncode != 0
+    assert "Use separate" in res.stderr
+
+
+def test_debug_true_with_ephemeral_flag_generates_rsa_key():
+    res = _run_settings_import(DEBUG="True", S4_CALLBACK_EPHEMERAL_KEY="true")
     assert res.returncode == 0, res.stderr
     assert "PEM_PREFIX=-----BEGIN PRIVATE KEY-----" in res.stdout
 
@@ -85,9 +98,9 @@ def test_debug_false_with_explicit_pem_works_without_ephemeral_flag():
     S4_CALLBACK_PRIVATE_KEY_PEM="",
     S4_CALLBACK_EPHEMERAL_KEY=True,
 )
-def test_load_callback_private_key_allows_ephemeral_with_debug_false():
-    key = load_callback_private_key()
-    assert key.key_size == 2048
+def test_load_callback_private_key_refuses_ephemeral_with_debug_false():
+    with pytest.raises(ImproperlyConfigured):
+        load_callback_private_key()
 
 
 @override_settings(
