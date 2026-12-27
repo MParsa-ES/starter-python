@@ -83,7 +83,12 @@ def _validate_event(envelope):
     aggregate_id = _uuid(envelope.get("aggregate_id"), "aggregate_id")
     if aggregate_id != entry_id:
         raise InvalidLedgerEvent("aggregate_id must equal data.entry_id")
-    reference_id = _uuid(data.get("reference_id"), "data.reference_id")
+    # S2 allows a null reference on journal lines such as opening balances.
+    if "reference_id" not in data:
+        raise InvalidLedgerEvent("missing data.reference_id")
+    reference_id = data["reference_id"]
+    if reference_id is not None or entry_type in COUNTED_ENTRY_TYPES:
+        reference_id = _uuid(reference_id, "data.reference_id")
     entry_number = data.get("entry_number")
     if (
         isinstance(entry_number, bool)
