@@ -85,9 +85,11 @@ def test_invalid_tokens_cannot_create_rules_or_disclose_failure_details(django_u
     expired.set_exp(lifetime=timedelta(seconds=-1))
     wrong_issuer = AccessToken.for_user(user)
     wrong_issuer["iss"] = "untrusted-issuer"
+    wrong_audience = AccessToken.for_user(user)
+    wrong_audience["aud"] = "untrusted-audience"
     encoded = str(valid)
     header, payload, signature = encoded.split(".")
-    tampered_payload = payload[:-1] + ("A" if payload[-1] != "A" else "B")
+    tampered_payload = ("A" if payload[0] != "A" else "B") + payload[1:]
     tokens = [
         None,
         str(expired),
@@ -95,6 +97,7 @@ def test_invalid_tokens_cannot_create_rules_or_disclose_failure_details(django_u
         jwt.encode(valid.payload, key="", algorithm="none"),
         str(RefreshToken.for_user(user)),
         jwt.encode(wrong_issuer.payload, settings.JWT_SIGNING_KEY, algorithm="HS256"),
+        jwt.encode(wrong_audience.payload, settings.JWT_SIGNING_KEY, algorithm="HS256"),
     ]
     client = APIClient()
     for token in tokens:
