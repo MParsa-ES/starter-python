@@ -180,6 +180,16 @@ describe("ManualReviewPage (US-04)", () => {
     expect(navigate).toHaveBeenCalledWith(`/history?transaction_id=${TX_ID}`);
   });
 
+  it("allows takeover of an expired claim held by another operator", async () => {
+    const stale = { ...claimedItem, claimed_by: "operator2", reclaimable: true };
+    vi.mocked(api.GET).mockResolvedValue({
+      data: { items: [stale], next_cursor: null }, response: new Response(),
+    } as never);
+    renderWithAuth(true);
+    expect(await screen.findByRole("button", { name: "Claim" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Decide" })).not.toBeInTheDocument();
+  });
+
   it("keeps the reason and retry key when daily quota data is unavailable", async () => {
     vi.mocked(api.GET).mockResolvedValue({
       data: { items: [claimedItem], next_cursor: null }, response: new Response(),

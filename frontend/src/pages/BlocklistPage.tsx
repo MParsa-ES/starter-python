@@ -38,6 +38,7 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
   const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
 
   const writing = submitting || deactivatingId !== null;
+  const [accountId, setAccountId] = useState("");
   const [iban, setIban] = useState("");
   const [reason, setReason] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
@@ -149,7 +150,8 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
       return;
     }
 
-    const body = { kind: "IBAN" as const, value: normalizedIban, reason: cleanedReason };
+    const body = { kind: "IBAN" as const, value: normalizedIban,
+      ...(accountId.trim() ? { account_id: accountId.trim() } : {}), reason: cleanedReason };
     const signature = JSON.stringify(body);
     if (pendingCreate.current?.signature !== signature) {
       pendingCreate.current = { signature, key: crypto.randomUUID() };
@@ -181,6 +183,7 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
 
       pendingCreate.current = null;
       setIban("");
+      setAccountId("");
       setReason("");
       setStatusMessage(`Blocked ${res.data.value}.`);
       await loadList(filter);
@@ -298,6 +301,11 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
             />
           </label>
           <label className="field">
+            <span>Internal account UUID (required to block internal transfers)</span>
+            <input dir="ltr" value={accountId} disabled={writing}
+              onChange={(event) => setAccountId(event.target.value)} />
+          </label>
+          <label className="field">
             <span>Reason</span>
             <input
               type="text"
@@ -383,6 +391,7 @@ export function BlocklistPage({ onNavigate }: BlocklistPageProps) {
                     </td>
                     <td>
                       <code>{entry.value}</code>
+                      {entry.account_id && <div><code>{entry.account_id}</code></div>}
                     </td>
                     <td>{entry.reason}</td>
                     <td>{entry.created_by}</td>

@@ -24,14 +24,11 @@ const limits = [
   ["max_daily_count", "Daily transfer count"],
 ] as const;
 
-function readParameters(text: string): Record<string, unknown> | null {
-  try {
-    const value = JSON.parse(text);
-    return value && typeof value === "object" && !Array.isArray(value) && !unsafeNumbers(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
+const lists = [
+  ["blocked_ibans", "Blocked IBANs"],
+  ["blocked_account_ids", "Blocked account UUIDs"],
+  ["blocked_targets", "Mixed identifiers"],
+] as const;
 
 export function RulesPage({ onNavigate }: RulesPageProps = {}) {
   const { session, isAuthenticated, refreshAccessToken } = useAuth();
@@ -44,8 +41,8 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
   const [editing, setEditing] = useState<Rule | null>(null);
   const [name, setName] = useState("");
   const [type, setType] = useState<Rule["type"]>("AMOUNT_LIMIT");
-  const [parameters, setParameters] = useState('{"max_amount": 100}');
-  const [otherParameters, setOtherParameters] = useState("{}");
+  const [draft, setParameters] = useState<Record<string, unknown>>({ max_amount: 100 });
+  const [otherParameters, setOtherParameters] = useState<Record<string, unknown>>({});
   const [enabled, setEnabled] = useState(false);
   const [effectiveAt, setEffectiveAt] = useState("");
   const [problem, setProblem] = useState<ProblemDetailsBody | null>(null);
@@ -54,16 +51,14 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
   const pendingCreate = useRef<{ body: string; key: string } | null>(null);
 
   const activeToken = session?.accessToken ?? manualToken;
-  const draft = readParameters(parameters);
 
   function changeParameter(key: string, value: string) {
-    if (!draft) return;
     const updated = { ...draft };
     if (!value) delete updated[key];
     else if (key === "decision") updated[key] = value;
     else if (/^\d+$/.test(value) && Number.isSafeInteger(Number(value))) updated[key] = Number(value);
     else updated[key] = value; // Keep invalid input visible without rounding it.
-    setParameters(JSON.stringify(updated, null, 2));
+    setParameters(updated);
   }
 
   function fail(error: unknown, status: number) {
@@ -160,7 +155,7 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
     setEditing(rule);
     setName(rule.name);
     setType(rule.type);
-    setParameters(JSON.stringify(rule.parameters, null, 2));
+    setParameters({ ...rule.parameters });
     setEnabled(rule.enabled);
     setEffectiveAt(rule.effective_at);
     setMessage("");
@@ -170,8 +165,8 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
     setEditing(null);
     setName("");
     setType("AMOUNT_LIMIT");
-    setParameters('{"max_amount": 100}');
-    setOtherParameters("{}");
+    setParameters({ max_amount: 100 });
+    setOtherParameters({});
     setEnabled(false);
     setEffectiveAt("");
   }
@@ -180,9 +175,29 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
     event.preventDefault();
     setProblem(null);
     setMessage("");
-    const parsed = draft;
-    if (!parsed || (effectiveAt && (!/(Z|[+-]\d{2}:\d{2})$/i.test(effectiveAt) || Number.isNaN(Date.parse(effectiveAt))))) {
-      setMessage("Parameters must be a JSON object with safe integers and a valid time.");
+    const parsed = { ...draft };
+    if (type === "BLOCKLIST") {
+      for (const [key, label] of lists) {
+        const input = parsed[key];
+        if (input === undefined) continue;
+        const values = (Array.isArray(input) ? input.join("\n") : String(input)).split(/[\s,]+/).filter(Boolean);
+        if (!values.length) {
+          delete parsed[key];
+          continue;
+        }
+        for (const value of values) {
+          const iban = /^IR[0-9]{24}$/.test(value);
+          const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
+          if (!((key !== "blocked_account_ids" && iban) || (key !== "blocked_ibans" && uuid))) {
+            setMessage('Invalid entry in ' + label);
+            return;
+          }
+        }
+        parsed[key] = values;
+      }
+    }
+    if ((effectiveAt && (!/(Z|[+-]\d{2}:\d{2})$/i.test(effectiveAt) || Number.isNaN(Date.parse(effectiveAt))))) {
+      setMessage("Enter a valid time with a time zone.");
       return;
     }
     if (type === "AMOUNT_LIMIT") {
@@ -304,7 +319,7 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
             onChange={(event) => {
               const next = event.target.value as Rule["type"];
               setType(next);
-              setOtherParameters(parameters);
+              setOtherParameters(draft);
               setParameters(otherParameters);
             }}
           >
@@ -313,10 +328,9 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
           </select>
         </label>
         {type === "AMOUNT_LIMIT" && (
-          <fieldset disabled={!draft || busy}>
+          <fieldset disabled={busy}>
             <legend>Transfer limits</legend>
             <p className="sub">Leave either daily limit blank to omit it. Amounts are in IRR.</p>
-            {!draft && <p>Correct the JSON below to edit these fields.</p>}
             {limits.map(([key, label]) => (
               <label key={key}>
                 {label}
@@ -334,10 +348,28 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
             </label>
           </fieldset>
         )}
-        <label>
-          Parameters (JSON)
-          <textarea value={parameters} onChange={(event) => setParameters(event.target.value)} />
-        </label>
+        {type === "BLOCKLIST" && (
+          <fieldset disabled={busy}>
+            <legend>Blocklist rule</legend>
+            <p>Enter one identifier per line. Active registry entries are always rejected.</p>
+            {lists.map(([key, label]) => {
+              const value = draft[key];
+              return <label key={key}>
+                {label}
+                <textarea value={Array.isArray(value) ? value.join("\n") : String(value ?? "")}
+                  onChange={(event) => setParameters({ ...draft, [key]: event.target.value })} />
+              </label>;
+            })}
+            <label>
+              Decision for listed identifiers
+              <select value={String(draft.decision ?? "")} onChange={(event) => changeParameter("decision", event.target.value)}>
+                <option value="">Default (REJECT)</option>
+                <option value="REJECT">Reject</option>
+                <option value="REVIEW">Manual review</option>
+              </select>
+            </label>
+          </fieldset>
+        )}
         <label>
           Effective time (ISO 8601 with time zone)
           <input

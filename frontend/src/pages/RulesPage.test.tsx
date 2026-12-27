@@ -37,7 +37,7 @@ describe("rule management", () => {
     change("Daily transfer count", "7");
     change("Decision on limit breach", "REVIEW");
     change("Type", "BLOCKLIST");
-    expect(screen.getByLabelText("Parameters (JSON)")).toHaveValue("{}");
+    expect(screen.getByLabelText("Blocked IBANs")).toHaveValue("");
     change("Type", "AMOUNT_LIMIT");
     fireEvent.click(screen.getByText("Save"));
     expect(await screen.findByText("Rule saved.")).toBeInTheDocument();
@@ -58,16 +58,17 @@ describe("rule management", () => {
     expect(screen.getByRole("status")).toHaveTextContent("positive safe integer");
     expect(api.POST).not.toHaveBeenCalled();
     fireEvent.change(count, { target: { value: "" } });
-    expect(JSON.parse((screen.getByLabelText("Parameters (JSON)") as HTMLTextAreaElement).value)).toEqual({ max_amount: 100 });
+    expect(count).toHaveValue("");
   });
 
-  it("rejects invalid JSON without submitting", () => {
+  it("rejects invalid blocklist entries without submitting", () => {
     render(<RulesPage />);
     fireEvent.change(screen.getByLabelText("Manager token"), { target: { value: "token" } });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Limit" } });
-    fireEvent.change(screen.getByLabelText("Parameters (JSON)"), { target: { value: "[]" } });
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "BLOCKLIST" } });
+    fireEvent.change(screen.getByLabelText("Blocked IBANs"), { target: { value: "[]" } });
     fireEvent.click(screen.getByText("Save"));
-    expect(screen.getByRole("status")).toHaveTextContent("JSON");
+    expect(screen.getByRole("status")).toHaveTextContent("Invalid entry");
     expect(api.POST).not.toHaveBeenCalled();
   });
 
