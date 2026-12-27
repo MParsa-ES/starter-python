@@ -73,6 +73,13 @@ class RiskAssessmentCreateAPIView(APIView):
         summary="Evaluate transaction risk and persist decision",
         parameters=[
             OpenApiParameter(
+                name="X-Service-Key",
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.HEADER,
+                required=True,
+                description="Payment service credential, supplied in addition to its bearer token.",
+            ),
+            OpenApiParameter(
                 name="Idempotency-Key",
                 type=OpenApiTypes.UUID,
                 location=OpenApiParameter.HEADER,
@@ -195,6 +202,15 @@ class RiskAssessmentDetailAPIView(APIView):
     @extend_schema(
         operation_id="getRiskAssessmentById",
         summary="Retrieve a risk assessment decision by decision_id",
+        parameters=[
+            OpenApiParameter(
+                name="X-Service-Key",
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.HEADER,
+                required=True,
+                description="Payment service credential, supplied in addition to its bearer token.",
+            ),
+        ],
         responses={
             200: RiskAssessmentDetailResponseSerializer,
             404: ProblemSerializer,

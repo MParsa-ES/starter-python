@@ -12,6 +12,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from assessments.models import DecisionEvent, DecisionType, EventType, TransferType
 from common.openapi_contract import assert_payload_matches, assert_response_matches
+from common.testing import TEST_S3_SERVICE_KEY
 from rules.models import RiskRule
 
 from .models import ManualReviewItem, ReviewState
@@ -52,7 +53,9 @@ def operator_client(operator) -> APIClient:
 def payment_client(django_user_model) -> APIClient:
     user = django_user_model.objects.create_user("s3-pay-review-test", password="test-password")
     user.groups.add(Group.objects.get_or_create(name="payment_service")[0])
-    return _auth_client(user)
+    client = _auth_client(user)
+    client.defaults["HTTP_X_SERVICE_KEY"] = TEST_S3_SERVICE_KEY
+    return client
 
 
 def _create_review_assessment(payment_client: APIClient, *, amount: int = 5_000_000) -> dict:
