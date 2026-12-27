@@ -67,7 +67,7 @@ describe("Console integration (Phase 6)", () => {
       </AuthContext.Provider>,
     );
 
-    expect(screen.queryByLabelText("Manager token")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("توکن مدیر")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(api.GET).toHaveBeenCalledWith(
         "/risk-rules",
