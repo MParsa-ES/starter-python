@@ -6,9 +6,6 @@ break our own endpoint: they are translated into a safe REVIEW signal.
 
 The neighbour's address is read from ``NEIGHBOR_BASE_URL`` (see ``resolve_base_url``);
 ``S2_LDG_BASE_URL`` from .env is the fallback.
-
-Status of the integration: this module is the tested client. It is not yet called by
-``assessments.services`` (that wiring belongs to US-01B).
 """
 
 from __future__ import annotations
@@ -77,7 +74,7 @@ def resolve_base_url(explicit: str | None = None) -> str:
     return url.rstrip("/")
 
 
-def _parse_entry(raw: dict) -> LedgerEntry:
+def _parse_entry(raw: dict, page_account_id: str | None) -> LedgerEntry:
     try:
         if not isinstance(raw, dict):
             raise ValueError("entry must be an object")
@@ -88,13 +85,13 @@ def _parse_entry(raw: dict) -> LedgerEntry:
             raise ValueError("entry must be a debit")
         entry_id = raw["entry_id"] if "entry_id" in raw else raw["id"]
         UUID(str(entry_id))
-        UUID(str(raw["account_id"]))
+        entry_account = UUID(str(raw.get("account_id", page_account_id)))
         occurred_at = datetime.fromisoformat(raw["posted_at"] if "posted_at" in raw else raw["occurred_at"])
         if occurred_at.utcoffset() is None:
             raise ValueError("occurred_at must include a timezone")
         return LedgerEntry(
             id=str(entry_id),
-            account_id=str(raw["account_id"]),
+            account_id=str(entry_account),
             direction=str(raw["direction"]),
             amount=amount,
             occurred_at=occurred_at,
@@ -168,6 +165,11 @@ class LedgerClient:
                     raise LedgerError(f"Unexpected ledger status {response.status_code}")
                 try:
                     body = response.json()
+                    if not isinstance(body, dict):
+                        raise ValueError("invalid page")
+                    page_account = body.get("account_id")
+                    if "account_id" in body and str(page_account) != str(account_id):
+                        raise LedgerError("Ledger returned a page for a different account")
                     items = body["items"]
                     cursor = body.get("next_cursor")
                     if not isinstance(items, list) or (cursor is not None and not isinstance(cursor, str)):
@@ -175,7 +177,7 @@ class LedgerClient:
                 except (ValueError, KeyError, TypeError) as exc:
                     raise LedgerError("Ledger answered 200 with an unreadable body") from exc
                 for item in items:
-                    entry = _parse_entry(item)
+                    entry = _parse_entry(item, page_account)
                     if entry.account_id != str(account_id):
                         raise LedgerError("Ledger returned an entry for a different account")
                     entries.append(entry)

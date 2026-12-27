@@ -1,7 +1,7 @@
 """Consumer tests: S4-RSK's ledger client against a Stub of S2-LDG (no neighbour needed).
 
 The stub answers are taken from the examples of the neighbour's OpenAPI file
-(openapi/neighbors/s2_ldg.yaml), so the tests stay tied to the draft contract.
+(openapi/neighbors/s2_ldg.yaml), so the tests stay tied to the provider contract.
 The asserts check the behaviour of OUR code (decision signal), not only that the stub was called.
 """
 
@@ -37,7 +37,7 @@ def _client(handler, base_url="http://s2-ldg.test"):
     return LedgerClient(base_url, transport=httpx.MockTransport(handler))
 
 
-def test_success_returns_parsed_debits_and_sends_the_draft_request():
+def test_success_returns_parsed_debits_and_sends_the_provider_request():
     seen = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -64,8 +64,8 @@ def test_pagination_follows_next_cursor_until_exhausted():
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request.url.params.get("cursor"))
         if request.url.params.get("cursor") is None:
-            return httpx.Response(200, json={"items": OK_BODY["items"][:1], "next_cursor": "page-2"})
-        return httpx.Response(200, json={"items": OK_BODY["items"][1:], "next_cursor": None})
+            return httpx.Response(200, json={**OK_BODY, "items": OK_BODY["items"][:1], "next_cursor": "page-2"})
+        return httpx.Response(200, json={**OK_BODY, "items": OK_BODY["items"][1:], "next_cursor": None})
 
     entries = _client(handler).recent_debits(ACCOUNT_ID, SINCE)
 
@@ -123,6 +123,14 @@ def test_malformed_page_is_reported_as_unavailable(body):
     history = assess_ledger_history(_client(handler), ACCOUNT_ID, SINCE)
     assert history.reason_code == STATUS_LEDGER_UNAVAILABLE
     assert history.forced_decision == "REVIEW"
+
+
+@pytest.mark.parametrize("account", [None, "0192f5a0-9999-7aaa-8bbb-000000000000"])
+def test_invalid_page_account_is_rejected_even_when_empty(account):
+    def handler(request):
+        return httpx.Response(200, json={"account_id": account, "items": [], "next_cursor": None})
+
+    assert assess_ledger_history(_client(handler), ACCOUNT_ID, SINCE).reason_code == STATUS_LEDGER_UNAVAILABLE
 
 
 def test_entry_for_another_account_is_rejected():

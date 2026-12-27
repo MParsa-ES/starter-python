@@ -1,20 +1,17 @@
-# DRAFT of the S2-LDG endpoint that S4-RSK consumes.
-#
-# The field names below were derived from our own contract (openapi/s4_rsk.yaml,
-# "source_account_id") and the session-4 sequence diagram. They are an ASSUMPTION.
-# Replace this file with the real contract copied from the S2-LDG team's repository
-# (same path), then re-run the stub and contract tests; fix LedgerEntry and the
-# test data only where the real names differ.
+# S4 consumer subset of MHadiab/ASP.Net-Project-SE1 at 4935ec6.
+# Source: src/Ledger_and_Inventory_Service/OpenApi/OpenApi_LedgerAndInventory.yaml
+# Account identity belongs to the page. The path variable is named account_id in S4.
 openapi: 3.1.0
 info:
-  title: S2-LDG ledger (consumer-side copy, draft)
-  version: 0.1.0-draft
+  title: S2-LDG account journal for S4
+  version: 0.11.0
 servers:
   - url: http://localhost:8082
 paths:
   /api/v1/accounts/{account_id}/entries:
     get:
-      operationId: listAccountEntries
+      security: [{ serviceToken: [] }]
+      operationId: getJournalEntries
       summary: Ledger entries of one account, newest first
       parameters:
         - name: account_id
@@ -28,7 +25,7 @@ paths:
         - name: from
           in: query
           required: false
-          schema: { type: string, format: date-time }
+          schema: { type: string, format: date-time, pattern: "Z$" }
         - name: limit
           in: query
           required: false
@@ -45,18 +42,27 @@ paths:
               schema:
                 $ref: '#/components/schemas/EntryPage'
               example:
+                account_id: 0192f5a0-5555-7aaa-8bbb-0123456789ab
                 items:
                   - entry_id: 0192f5a0-1111-7000-8000-000000000001
-                    account_id: 0192f5a0-5555-7aaa-8bbb-0123456789ab
                     direction: DEBIT
+                    entry_number: 102
+                    line_no: 1
+                    balance_after: 800000
+                    entry_type: TRANSFER_INTERNAL
+                    description: Transfer
+                    is_reversed: false
                     amount: 1500000
-                    currency: IRR
-                    posted_at: '2026-10-24T08:00:00Z'
+                    posted_at: '2026-10-24T08:20:00Z'
                   - entry_id: 0192f5a0-1111-7000-8000-000000000002
-                    account_id: 0192f5a0-5555-7aaa-8bbb-0123456789ab
                     direction: DEBIT
+                    entry_number: 101
+                    line_no: 1
+                    balance_after: 2300000
+                    entry_type: TRANSFER_EXTERNAL
+                    description: Transfer
+                    is_reversed: false
                     amount: 700000
-                    currency: IRR
                     posted_at: '2026-10-24T08:10:00Z'
                 next_cursor: null
         '404':
@@ -86,21 +92,29 @@ paths:
                 detail: The ledger database is unavailable.
                 correlation_id: 7f3c1e52-5a0b-4a4f-9c1e-0d2b6a9f1c33
 components:
+  securitySchemes:
+    serviceToken: { type: http, scheme: bearer }
   schemas:
     Entry:
       type: object
-      required: [entry_id, account_id, direction, amount, posted_at]
+      required: [entry_id, entry_number, line_no, direction, amount, balance_after, entry_type, description, posted_at, is_reversed]
       properties:
         entry_id: { type: string, format: uuid }
-        account_id: { type: string, format: uuid }
+        entry_number: { type: integer, format: int64 }
+        line_no: { type: integer, minimum: 1, maximum: 32767 }
+        balance_after: { type: integer, format: int64 }
+        entry_type: { type: string, enum: [TRANSFER_INTERNAL, TRANSFER_EXTERNAL, OPENING_BALANCE, ADJUSTMENT, REVERSAL] }
+        description: { type: string }
+        reference_id: { type: [string, 'null'], format: uuid }
+        is_reversed: { type: boolean }
         direction: { type: string, enum: [DEBIT, CREDIT] }
         amount: { type: integer, minimum: 1 }
-        currency: { type: string, enum: [IRR] }
         posted_at: { type: string, format: date-time }
     EntryPage:
       type: object
-      required: [items, next_cursor]
+      required: [account_id, items, next_cursor]
       properties:
+        account_id: { type: string, format: uuid }
         items:
           type: array
           items: { $ref: '#/components/schemas/Entry' }

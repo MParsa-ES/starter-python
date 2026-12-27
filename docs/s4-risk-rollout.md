@@ -25,3 +25,20 @@ Check that all API replicas return the same JWKS. Verify S3 authentication, ledg
 A claim becomes available for takeover after `REVIEW_CLAIM_MINUTES` (default 30). The current owner retains control until another operator claims it. Refresh the claimed queue to see available takeovers.
 
 If ledger events are incomplete, verify the daily activity independently before approving. The service enforces all known debits and reservations and records the exception in decision history. A quota conflict leaves the case with its owner and sends no callback.
+
+## Shared deployment configuration
+
+The platform deployment and the team image must be updated together. Use a release digest containing these migrations, management commands and settings. The old 0.11.0 image does not include them.
+
+| Staging input | S4 environment | Related configuration |
+| --- | --- | --- |
+| `RISK_DJANGO_SECRET` | `SECRET_KEY` | Private to S4 |
+| `RISK_JWT_SIGNING_KEY` | `JWT_SIGNING_KEY` | Private to S4 |
+| `RISK_CALLBACK_PRIVATE_KEY_PEM` | `S4_CALLBACK_PRIVATE_KEY_PEM` | RSA PKCS8 PEM with literal `\n` separators, stable across restarts |
+| `S3_TO_S4_SERVICE_PASSWORD` | Same name | S3 uses `S4_RSK_PASSWORD` and `S4_RSK_USERNAME=payment_service` |
+| `S4_TO_S2_SERVICE_TOKEN` | `S2_LDG_TOKEN` | S2 must authorize this token for the S4 client with `ledger.read` |
+| `S3_NEIGHBOR_STATUS_BEARER_TOKEN` | `S3_PAY_STATUS_TOKEN` | S3 uses the same status token for reconciliation |
+
+S3 reads `S4_RSK_BASE_URL` and `S4_CALLBACK_JWKS_URI`. The latter points to `/.well-known/jwks.json` on S4. The delivery worker is required when `S3_PAY_AUTO_DISPATCH=false`. Its callback retry schedule is persisted in PostgreSQL.
+
+To run the optional consumer tests with Prism, use the example in `s4_rsk/integrations/test_ledger_contract.py`. Use a synthetic `NEIGHBOR_CONTRACT_TOKEN` for Prism. The suite does not pass the runtime token to an arbitrary test URL.
