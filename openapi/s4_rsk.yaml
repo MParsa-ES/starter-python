@@ -154,6 +154,12 @@ paths:
         decision (`APPROVE` or `REJECT`) to S3-PAY once an operator decides (tracked in
         `/api/v1/deliveries`).
       parameters:
+        - name: X-Service-Key
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Payment service key, in addition to the bearer token.
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CorrelationId'
       requestBody:
@@ -275,6 +281,12 @@ paths:
         transfer context. Subsequent manual review outcomes are delivered asynchronously and stored
         as append-only decision events.
       parameters:
+        - name: X-Service-Key
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Payment service key, in addition to the bearer token.
         - name: decision_id
           in: path
           required: true

@@ -17,6 +17,7 @@ import { loadOptions, loadSummary } from './lib/common.js';
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080/api/v1';
 const PATH_TEMPLATE = __ENV.PATH_TEMPLATE || '/transfers';
 const TOKEN = __ENV.TOKEN || '';
+const SERVICE_KEY = __ENV.SERVICE_KEY || '';
 const OK = (__ENV.OK_STATUS || '200,201,202').split(',').map(Number);
 const body = open(`../${__ENV.BODY || 'data/body.json'}`);
 const ids = new SharedArray('ids', () =>
@@ -44,6 +45,7 @@ export default function () {
     'X-Correlation-ID': `k6-${__VU}-${__ITER}`,
   };
   if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
+  if (SERVICE_KEY) headers['X-Service-Key'] = SERVICE_KEY;
   const res = http.post(BASE_URL + PATH_TEMPLATE, payload, { headers, tags: { name: `POST ${PATH_TEMPLATE}` } });
   check(res, { 'status is 2xx as expected': (r) => OK.includes(r.status) });
 }

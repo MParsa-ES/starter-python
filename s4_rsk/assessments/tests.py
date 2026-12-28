@@ -25,6 +25,7 @@ from assessments.models import (
 )
 from assessments.services import evaluate_and_persist_assessment
 from common.openapi_contract import assert_response_matches
+from common.testing import TEST_S3_SERVICE_KEY
 from integrations.ledger_client import LedgerClient
 from rules.models import RiskRule
 from rules.services import update_rule
@@ -36,7 +37,7 @@ VALID_DEST_IBAN = "IR760990000000100324200002"
 
 @pytest.fixture
 def api_client(db) -> APIClient:
-    client = APIClient()
+    client = APIClient(HTTP_X_SERVICE_KEY=TEST_S3_SERVICE_KEY)
     user = User.objects.create_user(
         username="s3-pay-service",
         password="test-password",
@@ -617,7 +618,7 @@ class TestRiskAssessmentIdempotency:
 
         other_service = User.objects.create_user(username="s3-pay-backup", password="pw")
         other_service.groups.add(Group.objects.get_or_create(name="payment_service")[0])
-        other_client = APIClient()
+        other_client = APIClient(HTTP_X_SERVICE_KEY=TEST_S3_SERVICE_KEY)
         other_client.force_authenticate(user=other_service)
 
         conflict = other_client.post(url, data=valid_internal_payload, format="json", HTTP_IDEMPOTENCY_KEY=key)
@@ -655,7 +656,7 @@ class TestRiskAssessmentIdempotency:
             close_old_connections()
             try:
                 client = APIClient()
-                client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+                client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}", HTTP_X_SERVICE_KEY=TEST_S3_SERVICE_KEY)
                 barrier.wait(timeout=15)
                 resp = client.post(url, data=valid_internal_payload, format="json", HTTP_IDEMPOTENCY_KEY=key)
                 return resp.status_code, resp.json()["decision_id"]

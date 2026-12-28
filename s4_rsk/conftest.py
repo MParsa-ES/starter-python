@@ -1,4 +1,8 @@
+import hashlib
+
 import pytest
+
+from common.testing import TEST_S3_SERVICE_KEY
 
 
 @pytest.fixture(autouse=True)
@@ -8,6 +12,7 @@ def _isolate_neighbor_urls(monkeypatch, settings):
     monkeypatch.delenv("S2_LDG_BASE_URL", raising=False)
     monkeypatch.delenv("S3_PAY_BASE_URL", raising=False)
     settings.S3_PAY_AUTO_DISPATCH = False
+    settings.S3_TO_S4_SERVICE_KEY_SHA256 = hashlib.sha256(TEST_S3_SERVICE_KEY.encode()).hexdigest()
 
 
 def pytest_addoption(parser):

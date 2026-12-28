@@ -2,6 +2,8 @@
 
 ## Before starting the updated image
 
+For images containing RSK-58, coordinate the upgrade with S3. Set `S3_TO_S4_SERVICE_KEY_SHA256` to the lowercase SHA-256 hex digest of a dedicated service key. S3 must send the original key in `X-Service-Key` alongside its bearer token when creating or retrieving assessments. Login alone does not test this. Verify an authenticated assessment before promoting the image. Keep the key separate from the login password and the outbound `S3_PAY_STATUS_TOKEN`.
+
 - Use separate secrets for `SECRET_KEY`, `JWT_SIGNING_KEY`, `POSTGRES_PASSWORD` and `S3_TO_S4_SERVICE_PASSWORD`. Set `DEBUG=False`. Supply the same RSA private key in `S4_CALLBACK_PRIVATE_KEY_PEM` to every S4 process. Keep `S4_CALLBACK_EPHEMERAL_KEY=false`.
 - Set `S3_TO_S4_SERVICE_USERNAME` to the username S3 uses (default `payment_service`). The API entrypoint runs migrations and, when the password is supplied, creates or updates the dedicated login. An existing privileged, disabled or unrelated account stops provisioning.
 - Set `S2_LDG_BASE_URL`, `S2_LDG_TOKEN`, `S3_PAY_BASE_URL`, `S3_PAY_STATUS_TOKEN` and `RABBITMQ_URL` using the shared environment. Check for an unintended `NEIGHBOR_BASE_URL` override.

@@ -142,6 +142,7 @@ REST_FRAMEWORK = {
 }
 
 JWT_SIGNING_KEY = env("JWT_SIGNING_KEY", default=SECRET_KEY if DEBUG else None)
+S3_TO_S4_SERVICE_KEY_SHA256 = env("S3_TO_S4_SERVICE_KEY_SHA256", default="")
 if not DEBUG and (not JWT_SIGNING_KEY or JWT_SIGNING_KEY == SECRET_KEY):
     from django.core.exceptions import ImproperlyConfigured
 

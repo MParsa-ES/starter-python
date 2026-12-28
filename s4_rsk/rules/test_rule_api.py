@@ -8,6 +8,8 @@ from django.db import DatabaseError, connection, transaction
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
+from common.testing import TEST_S3_SERVICE_KEY
+
 from .models import RiskRule, RuleRevision
 
 URL = "/api/v1/risk-rules"
@@ -52,7 +54,7 @@ def test_managed_rules_change_assessment_decisions(client_manager, django_user_m
     manager, _ = client_manager
     payment_user = django_user_model.objects.create_user("rule-payment-service")
     payment_user.groups.add(Group.objects.get_or_create(name="payment_service")[0])
-    payment = APIClient()
+    payment = APIClient(HTTP_X_SERVICE_KEY=TEST_S3_SERVICE_KEY)
     payment.force_authenticate(user=payment_user)
     created = manager.post(URL, {
         "name": "Active limit", "type": "AMOUNT_LIMIT", "parameters": {"max_amount": 100}, "enabled": True,

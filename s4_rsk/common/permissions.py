@@ -1,3 +1,8 @@
+import hashlib
+import hmac
+
+from django.conf import settings
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import BasePermission
 
 
@@ -16,9 +21,16 @@ class IsPaymentService(BasePermission):
 
     def has_permission(self, request, view):
         user = request.user
-        return bool(
+        if not (
             user and user.is_authenticated and user.is_active and user.groups.filter(name="payment_service").exists()
-        )
+        ):
+            return False
+        key = request.headers.get("X-Service-Key", "")
+        expected = settings.S3_TO_S4_SERVICE_KEY_SHA256
+        supplied = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        if not key or not expected or not hmac.compare_digest(supplied.encode(), expected.encode()):
+            raise AuthenticationFailed()
+        return True
 
 
 class IsRiskOperator(BasePermission):

@@ -11,6 +11,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from assessments.models import DecisionType, TransferType
+from common.testing import TEST_S3_SERVICE_KEY
 from rules.models import RiskRule
 
 from .models import BlockedIdentifier, BlockedIdentifierCreateRequest
@@ -311,6 +312,7 @@ def test_blocklist_entry_integrates_with_risk_assessment_engine(manager_client, 
     pay_user = django_user_model.objects.create_user("s3-pay-blocklist-test")
     pay_user.groups.add(Group.objects.get_or_create(name="payment_service")[0])
     pay_client = _auth_client(pay_user)
+    pay_client.defaults["HTTP_X_SERVICE_KEY"] = TEST_S3_SERVICE_KEY
 
     blocked = mgr_client.post(
         URL,
