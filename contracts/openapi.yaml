@@ -608,6 +608,12 @@ paths:
       summary: Evaluate transaction risk and persist decision
       parameters:
       - in: header
+        name: X-Service-Key
+        schema:
+          type: string
+        description: Payment service credential, supplied in addition to its bearer token.
+        required: true
+      - in: header
         name: Idempotency-Key
         schema:
           type: string
@@ -655,6 +661,12 @@ paths:
         Retrieves a previously evaluated risk assessment and its reasons (US-01A).
       summary: Retrieve a risk assessment decision by decision_id
       parameters:
+      - in: header
+        name: X-Service-Key
+        schema:
+          type: string
+        description: Payment service credential, supplied in addition to its bearer token.
+        required: true
       - in: path
         name: decision_id
         schema:

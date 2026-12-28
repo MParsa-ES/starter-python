@@ -31,3 +31,13 @@ results remain to be verified after the branch is pushed.
   main-branch protection settings after the checks have run.
 - Record the shared service-key inventory, log inspection, CORS policy and
   security-header checks as the remaining work is completed.
+
+## S3 service credential
+
+Risk requires a bearer token for a payment-service account and the caller's
+`X-Service-Key` for assessment creation and retrieval. Risk stores only the
+SHA-256 hex digest configured through `S3_TO_S4_SERVICE_KEY_SHA256` and compares
+digests using a constant-time comparison. The key does not authorize management
+endpoints. Missing configuration fails closed. Provision a unique high-entropy
+key through the platform secret manager and rotate the caller's key and Risk's
+digest together. S3 must send the header before shared staging is upgraded.

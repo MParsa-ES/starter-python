@@ -121,7 +121,7 @@ def rfc9457_exception_handler(exc, context):
             code = "UNAUTHORIZED"
             title = "Authentication required or failed"
             type_slug = "unauthorized"
-            detail = str(exc.detail)
+            detail = "Authentication credentials are missing or invalid."
         elif isinstance(exc, PermissionDenied):
             code = "FORBIDDEN"
             title = "Access to resource is forbidden"
