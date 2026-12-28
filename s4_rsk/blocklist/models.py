@@ -24,6 +24,7 @@ class BlockedIdentifier(models.Model):
         db_index=True,
         help_text="Blocked Iranian IBAN (IR followed by 24 digits).",
     )
+    account_id = models.UUIDField(null=True, blank=True, db_index=True)
     reason = models.CharField(
         max_length=255,
         help_text="Reason for blocking this identifier.",

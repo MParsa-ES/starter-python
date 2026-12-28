@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from assessments.ledger_events import (
     CONSUMER_NAME,
+    InvalidLedgerEvent,
     daily_velocity_for_account,
     process_entry_posted,
     velocity_data_is_complete,
@@ -119,3 +120,22 @@ def test_velocity_data_requires_warm_queue_no_backlog_and_live_broker():
     state.last_heartbeat_at = now - timedelta(seconds=31)
     state.save(update_fields=["dead_letter_messages", "last_heartbeat_at"])
     assert not velocity_data_is_complete(now=now)
+
+
+@pytest.mark.django_db
+def test_nullable_opening_balance_reference_does_not_count_as_transfer():
+    now = timezone.now()
+    account = uuid4()
+    event = make_event(
+        entry_id=uuid4(), entry_type="OPENING_BALANCE", occurred_at=now,
+        lines=[{"account_id": str(account), "direction": "DEBIT", "amount": 1000}],
+    )
+    event["data"]["reference_id"] = None
+    assert process_entry_posted(event) is True
+    assert process_entry_posted(event) is False
+    assert daily_velocity_for_account(
+        account, since=now - timedelta(minutes=1), until=now + timedelta(minutes=1)
+    ) == (0, 0)
+    event["data"]["entry_type"] = "TRANSFER_INTERNAL"
+    with pytest.raises(InvalidLedgerEvent, match="reference_id"):
+        process_entry_posted(event)

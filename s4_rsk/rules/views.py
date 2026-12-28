@@ -1,10 +1,5 @@
-import hashlib
-import json
-import uuid
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.serializers.json import DjangoJSONEncoder
-from django.db import transaction
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status
@@ -13,7 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.exceptions import LabBankAPIException
+from common.idempotency import idempotent_post
 from common.pagination import LabBankCursorPagination
 from common.permissions import IsRiskManager
 from common.schema import CORRELATION_HEADERS
@@ -59,36 +54,17 @@ class RiskRuleListView(ListAPIView):
         responses={201: RiskRuleSerializer, 400: ProblemSerializer, 409: ProblemSerializer},
     )
     def post(self, request):
-        key = request.headers.get("Idempotency-Key")
-        if key is not None:
-            try:
-                key = uuid.UUID(key)
-            except (ValueError, AttributeError):
-                raise serializers.ValidationError({"Idempotency-Key": "Must be a UUID."})
-        fingerprint = hashlib.sha256(
-            json.dumps(request.data, sort_keys=True, separators=(",", ":"), cls=DjangoJSONEncoder).encode()
-        ).hexdigest()
+        def perform():
+            serializer = RiskRuleInputSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            rule = create_rule(actor=request.user, **serializer.validated_data)
+            return dict(RiskRuleSerializer(rule).data)
+
         try:
-            with transaction.atomic():
-                record = None
-                if key is not None:
-                    record, created = RuleCreateRequest.objects.get_or_create(
-                        key=key, defaults={"actor": request.user, "fingerprint": fingerprint}
-                    )
-                    if not created:
-                        if record.actor_id != request.user.pk or record.fingerprint != fingerprint:
-                            raise LabBankAPIException(
-                                "IDEMPOTENCY_KEY_REUSED", "Conflict", "Idempotency key already used.", 409, "conflict"
-                            )
-                        return Response(record.response, status=status.HTTP_201_CREATED)
-                serializer = RiskRuleInputSerializer(data=request.data)
-                serializer.is_valid(raise_exception=True)
-                rule = create_rule(actor=request.user, **serializer.validated_data)
-                data = dict(RiskRuleSerializer(rule).data)
-                if record is not None:
-                    record.response = data
-                    record.save(update_fields=["response"])
-                return Response(data, status=status.HTTP_201_CREATED)
+            return idempotent_post(
+                request, model=RuleCreateRequest, payload=request.data,
+                perform=perform, status_code=status.HTTP_201_CREATED,
+            )
         except DjangoValidationError as exc:
             _validation_error(exc)
 

@@ -373,6 +373,7 @@ def test_end_to_end_assessment_creation_appears_in_decision_history(django_user_
     assert tx_history.data["items"][0]["event_type"] == EventType.INITIAL_EVALUATION
     assert tx_history.data["items"][0]["actor"] == "SYSTEM"
 
-    search = analyst_client.get(EVENTS_URL, {"decision": DecisionType.APPROVE})
+    assert created.data["reasons"][0]["code"] == "LEDGER_UNAVAILABLE"
+    search = analyst_client.get(EVENTS_URL, {"decision": DecisionType.REVIEW})
     assert search.status_code == 200
     assert any(item["decision_id"] == decision_id for item in search.data["items"])

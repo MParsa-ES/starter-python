@@ -31,3 +31,18 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.get_closest_marker("contract"):
             item.add_marker(skip)
+
+
+@pytest.fixture
+def healthy_ledger(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr("assessments.services._build_ledger_client", lambda: Mock(recent_debits=lambda *a, **k: []))
+
+
+@pytest.fixture
+def approval_policy(db, healthy_ledger):
+    from rules.models import RiskRule
+
+    return RiskRule.objects.create(name="Standard limit", type="AMOUNT_LIMIT", enabled=True,
+                                   parameters={"max_amount": 10000000})

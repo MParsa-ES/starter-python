@@ -322,7 +322,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
             <div className="eyebrow-pill">US-04 · Human-in-the-Loop Decisions</div>
             <h1>Manual Review Queue</h1>
             <p className="sub">
-              Claim an <code>OPEN</code> item atomically before submitting a final <code>APPROVE</code> or <code>REJECT</code> decision. Only the claiming operator can decide.
+              Claim an open item or take over an expired claim before submitting a final <code>APPROVE</code> or <code>REJECT</code> decision. Only the claiming operator can decide.
             </p>
           </div>
           <button
@@ -427,7 +427,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
 
             {decisionChoice === "APPROVE" && (
               <p className="hint-box">
-                Daily limits are checked again on submission. The transfer may still be rejected.
+                Daily limits are checked again on submission. If a limit is exceeded, the case stays open for your decision. Verify the daily total independently when ledger data is incomplete.
               </p>
             )}
 
@@ -505,7 +505,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
                       </td>
                       <td className="mono-cell">{item.created_at}</td>
                       <td>
-                        {item.state === "OPEN" && (
+                        {(item.state === "OPEN" || (item.reclaimable && !isClaimedByMe)) && (
                           <button
                             type="button"
                             className="btn-primary"
@@ -525,7 +525,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
                             Decide
                           </button>
                         )}
-                        {item.state === "CLAIMED" && !isClaimedByMe && (
+                        {item.state === "CLAIMED" && !isClaimedByMe && !item.reclaimable && (
                           <span className="muted-line">Locked by {item.claimed_by}</span>
                         )}
                         {item.state === "DECIDED" && (

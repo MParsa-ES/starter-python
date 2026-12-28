@@ -85,8 +85,10 @@ export interface paths {
          *
          *     S2-LDG integration: S4-RSK uses `source_account_id` to read recent debits of that account
          *     from S2-LDG (`GET /api/v1/accounts/{id}/entries`) to evaluate daily velocity/amount rules.
-         *     If S2-LDG answers `404` or is unreachable/times out, S4-RSK fails safe with `REVIEW` and
+         *     If S2-LDG answers `404`, is unconfigured or unavailable, S4-RSK fails safe with `REVIEW` and
          *     reason `ACCOUNT_NOT_FOUND` or `LEDGER_UNAVAILABLE`.
+         *     Without an active rule, an otherwise approvable request goes to `REVIEW` with `NO_ACTIVE_RULES`.
+         *     An active registry match always rejects the transfer.
          *
          *     Manual review lifecycle: If the initial decision is `APPROVE` or `REJECT`, it is final and
          *     no asynchronous follow-up is sent. If the initial decision is `REVIEW`, S4-RSK creates an
@@ -342,7 +344,7 @@ export interface paths {
         put?: never;
         /**
          * Claim a queue item atomically
-         * @description Only one operator can claim an item; a second claim returns 409 `CONFLICT`. Requires the `operator` group.
+         * @description An operator can claim an open item or take over a claim marked `reclaimable`. Other claims return 409.
          */
         post: operations["claimReviewItem"];
         delete?: never;
@@ -362,7 +364,10 @@ export interface paths {
         put?: never;
         /**
          * Final human decision on a claimed item
-         * @description Only the operator who claimed the item may decide; a non-empty reason is mandatory.
+         * @description The current owner must provide a reason. Approval exceeding a known daily limit or
+         *     matching an active registry entry returns 409 and keeps the item claimed.
+         *     When velocity data is incomplete, manual approval checks known debits and reservations
+         *     and records `MANUAL_APPROVE_INCOMPLETE_VELOCITY` in history.
          *     Appends a `MANUAL_DECISION` event to decision history and schedules outbound delivery
          *     to S3-PAY. Requires the `operator` group.
          */
@@ -428,7 +433,7 @@ export interface paths {
         put?: never;
         /**
          * Retry a failed delivery manually
-         * @description Re-queues a `FAILED` delivery for dispatch to S3-PAY. Already `DELIVERED` items return 409 `CONFLICT`.
+         * @description Re-queues a `FAILED` delivery for dispatch to S3-PAY. Other states return 409 `CONFLICT`.
          */
         post: operations["retryDelivery"];
         delete?: never;
@@ -612,8 +617,10 @@ export interface components {
          * @description For `AMOUNT_LIMIT`, `parameters` accepts `max_amount` (positive int64 IRR), optional
          *     `max_daily_amount` (positive int64 IRR), optional `max_daily_count` (positive integer),
          *     and optional `decision` (`REJECT` or `REVIEW`, default `REJECT`).
-         *     For `BLOCKLIST`, `parameters` may be `{}` (evaluating active `/blocked-identifiers` entries)
-         *     or include `blocked_ibans`, `blocked_account_ids`, or `blocked_targets`.
+         *     Active registry entries always reject matching transfers, even without a blocklist rule.
+         *     For `BLOCKLIST`, parameters may include arrays of `blocked_ibans`, `blocked_account_ids`
+         *     (canonical lowercase UUIDs), or `blocked_targets` (either format), and optional `decision`.
+         *     Unknown parameter names are rejected.
          */
         RiskRuleInput: {
             name: string;
@@ -684,6 +691,11 @@ export interface components {
         BlockedIdentifierInput: {
             /** @enum {string} */
             kind: "IBAN";
+            /**
+             * Format: uuid
+             * @description Linked internal account blocked as source or destination.
+             */
+            account_id?: string | null;
             value: components["schemas"]["Iban"];
             reason: string;
         };
@@ -692,6 +704,11 @@ export interface components {
             id: string;
             /** @enum {string} */
             kind: "IBAN";
+            /**
+             * Format: uuid
+             * @description Linked internal account blocked as source or destination.
+             */
+            account_id?: string | null;
             value: components["schemas"]["Iban"];
             reason: string;
             active: boolean;
@@ -716,6 +733,7 @@ export interface components {
             /** Format: uuid */
             transaction_id: string;
             state: components["schemas"]["ReviewState"];
+            reclaimable?: boolean;
             claimed_by?: string | null;
             /** Format: date-time */
             created_at: string;

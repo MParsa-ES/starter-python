@@ -261,3 +261,28 @@ def test_deliver_decisions_management_command_processes_pending_once(django_user
     delivery.refresh_from_db()
     assert delivery.status == DeliveryStatus.DELIVERED
     assert delivery.attempts == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("code", [408, 429, 500, 502, 503, 504])
+def test_worker_retries_transient_errors_outside_transaction(django_user_model, code):
+    from django.db import connection
+    from django.utils import timezone
+
+    from deliveries.services import dispatch_pending_deliveries
+
+    _, delivery = _seed_decided_review(_user_with_group(django_user_model, "relay", "operator"))
+    calls = []
+
+    def respond(request):
+        calls.append((connection.in_atomic_block, request.headers["Idempotency-Key"]))
+        return httpx.Response(code if len(calls) == 1 else 200)
+
+    client = S3PayCallbackClient(transport=httpx.MockTransport(respond), max_retries=1)
+    assert dispatch_pending_deliveries(client=client) == 1
+    assert dispatch_pending_deliveries(client=client) == 0
+    Delivery.objects.filter(pk=delivery.pk).update(next_attempt_at=timezone.now())
+    assert dispatch_pending_deliveries(client=client) == 1
+    delivery.refresh_from_db()
+    assert delivery.status == DeliveryStatus.DELIVERED
+    assert calls == [(False, str(delivery.pk))] * 2

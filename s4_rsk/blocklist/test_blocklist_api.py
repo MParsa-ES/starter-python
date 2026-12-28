@@ -297,6 +297,7 @@ def test_concurrent_post_same_iban_without_shared_key_allows_only_one(manager_cl
     assert BlockedIdentifier.objects.filter(value=VALID_IBAN_1, active=True).count() == 1
 
 
+@pytest.mark.usefixtures("healthy_ledger")
 def test_blocklist_entry_integrates_with_risk_assessment_engine(manager_client, django_user_model):
     """End-to-end US-05 + US-01B integration: blocking an IBAN rejects external transfers; soft-deleting allows them"""
     mgr_client, _ = manager_client
@@ -357,3 +358,24 @@ def test_blocklist_entry_integrates_with_risk_assessment_engine(manager_client, 
     assert approved_res.status_code == 201
     assert approved_res.data["decision"] == DecisionType.APPROVE
     assert [r["code"] for r in approved_res.data["reasons"]] == ["NO_RULE_MATCHED"]
+
+
+@pytest.mark.parametrize("target", ["iban", "source", "destination"])
+def test_registry_without_blocklist_rule(manager_client, approval_policy, target):
+    from django.utils import timezone
+
+    from assessments.services import evaluate_and_persist_assessment
+
+    client, _ = manager_client
+    account = uuid.uuid4()
+    body = {"kind": "IBAN", "value": VALID_IBAN_2, "reason": "Fraud", "account_id": str(account)}
+    assert client.post(URL, body, format="json").status_code == 201
+    result = evaluate_and_persist_assessment(
+        transaction_id=uuid.uuid4(), transfer_type="EXTERNAL" if target == "iban" else "INTERNAL",
+        source_account_id=account if target == "source" else uuid.uuid4(),
+        destination_account_id=None if target == "iban" else (account if target == "destination" else uuid.uuid4()),
+        destination_iban=VALID_IBAN_2 if target == "iban" else None,
+        amount=500, currency="IRR", occurred_at=timezone.now(),
+    )
+    assert result.decision == "REJECT"
+    assert result.reasons.all()[0].code == "BLOCKLIST_MATCH"

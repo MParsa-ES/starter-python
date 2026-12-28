@@ -1,9 +1,5 @@
-import hashlib
-import json
 import uuid
 
-from django.core.serializers.json import DjangoJSONEncoder
-from django.db import transaction
 from django.http import Http404
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework import serializers, status
@@ -13,7 +9,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.exceptions import LabBankAPIException
+from common.idempotency import idempotent_post
 from common.pagination import LabBankCursorPagination
 from common.permissions import IsRiskOperator
 from common.schema import CORRELATION_HEADERS
@@ -35,23 +31,6 @@ def _parse_state_filter(raw_value: str | None) -> str | None:
     if raw_value in ReviewState.values:
         return raw_value
     raise serializers.ValidationError({"state": f"Must be one of {', '.join(ReviewState.values)}."})
-
-
-def _parse_idempotency_key(request: Request) -> uuid.UUID | None:
-    raw_key = request.headers.get("Idempotency-Key")
-    if raw_key is None:
-        return None
-    try:
-        return uuid.UUID(raw_key)
-    except (ValueError, AttributeError) as exc:
-        raise serializers.ValidationError({"Idempotency-Key": "Must be a UUID."}) from exc
-
-
-def _action_fingerprint(*, action: str, item_id: uuid.UUID, body) -> str:
-    canonical = {"action": action, "item_id": str(item_id), "body": body}
-    return hashlib.sha256(
-        json.dumps(canonical, sort_keys=True, separators=(",", ":"), cls=DjangoJSONEncoder).encode("utf-8")
-    ).hexdigest()
 
 
 class ManualReviewQueueListView(ListAPIView):
@@ -121,39 +100,19 @@ class ManualReviewClaimView(APIView):
         tags=["Manual Review"],
     )
     def post(self, request: Request, item_id: uuid.UUID) -> Response:
-        idempotency_key = _parse_idempotency_key(request)
-        fingerprint = _action_fingerprint(action="claim", item_id=item_id, body=None)
-
-        with transaction.atomic():
-            record: ReviewActionRequest | None = None
-            if idempotency_key is not None:
-                record, created = ReviewActionRequest.objects.get_or_create(
-                    key=idempotency_key,
-                    defaults={"actor": request.user, "fingerprint": fingerprint},
-                )
-                if not created:
-                    record = ReviewActionRequest.objects.select_for_update().get(pk=record.pk)
-                    if record.actor_id != request.user.pk or record.fingerprint != fingerprint:
-                        raise LabBankAPIException(
-                            code="IDEMPOTENCY_KEY_REUSED",
-                            title="Conflict",
-                            detail="Idempotency key already used with a different request or caller.",
-                            status_code=status.HTTP_409_CONFLICT,
-                            type_slug="conflict",
-                        )
-                    return Response(record.response, status=status.HTTP_200_OK)
-
+        def perform():
             try:
                 item = claim_review_item(actor=request.user, item_id=item_id)
             except ManualReviewItem.DoesNotExist as exc:
                 raise Http404(f"Manual review item '{item_id}' was not found.") from exc
 
-            data = dict(ReviewItemSerializer(item).data)
-            if record is not None:
-                record.response = data
-                record.save(update_fields=["response"])
+            return dict(ReviewItemSerializer(item).data)
 
-            return Response(data, status=status.HTTP_200_OK)
+        return idempotent_post(
+            request, model=ReviewActionRequest,
+            payload={"action": "claim", "item_id": str(item_id), "body": None},
+            perform=perform, status_code=status.HTTP_200_OK,
+        )
 
 
 class ManualReviewDecisionView(APIView):
@@ -186,28 +145,7 @@ class ManualReviewDecisionView(APIView):
         tags=["Manual Review"],
     )
     def post(self, request: Request, item_id: uuid.UUID) -> Response:
-        idempotency_key = _parse_idempotency_key(request)
-        fingerprint = _action_fingerprint(action="decision", item_id=item_id, body=request.data)
-
-        with transaction.atomic():
-            record: ReviewActionRequest | None = None
-            if idempotency_key is not None:
-                record, created = ReviewActionRequest.objects.get_or_create(
-                    key=idempotency_key,
-                    defaults={"actor": request.user, "fingerprint": fingerprint},
-                )
-                if not created:
-                    record = ReviewActionRequest.objects.select_for_update().get(pk=record.pk)
-                    if record.actor_id != request.user.pk or record.fingerprint != fingerprint:
-                        raise LabBankAPIException(
-                            code="IDEMPOTENCY_KEY_REUSED",
-                            title="Conflict",
-                            detail="Idempotency key already used with a different request or caller.",
-                            status_code=status.HTTP_409_CONFLICT,
-                            type_slug="conflict",
-                        )
-                    return Response(record.response, status=status.HTTP_200_OK)
-
+        def perform():
             serializer = ReviewDecisionInputSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
 
@@ -221,9 +159,10 @@ class ManualReviewDecisionView(APIView):
             except ManualReviewItem.DoesNotExist as exc:
                 raise Http404(f"Manual review item '{item_id}' was not found.") from exc
 
-            data = dict(ReviewItemSerializer(item).data)
-            if record is not None:
-                record.response = data
-                record.save(update_fields=["response"])
+            return dict(ReviewItemSerializer(item).data)
 
-            return Response(data, status=status.HTTP_200_OK)
+        return idempotent_post(
+            request, model=ReviewActionRequest,
+            payload={"action": "decision", "item_id": str(item_id), "body": request.data},
+            perform=perform, status_code=status.HTTP_200_OK,
+        )

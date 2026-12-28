@@ -1,9 +1,5 @@
-import hashlib
-import json
 import uuid
 
-from django.core.serializers.json import DjangoJSONEncoder
-from django.db import transaction
 from django.http import Http404
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework import serializers, status
@@ -13,7 +9,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.exceptions import LabBankAPIException
+from common.idempotency import idempotent_post
 from common.pagination import LabBankCursorPagination
 from common.permissions import IsRiskManager
 from common.schema import CORRELATION_HEADERS
@@ -98,46 +94,17 @@ class BlockedIdentifierListCreateView(ListAPIView):
         tags=["Blocked Identifiers"],
     )
     def post(self, request: Request) -> Response:
-        raw_key = request.headers.get("Idempotency-Key")
-        idempotency_key: uuid.UUID | None = None
-        if raw_key is not None:
-            try:
-                idempotency_key = uuid.UUID(raw_key)
-            except (ValueError, AttributeError) as exc:
-                raise serializers.ValidationError({"Idempotency-Key": "Must be a UUID."}) from exc
-
-        with transaction.atomic():
-            record: BlockedIdentifierCreateRequest | None = None
-            if idempotency_key is not None:
-                canonical_body = json.dumps(request.data, sort_keys=True, separators=(",", ":"), cls=DjangoJSONEncoder)
-                fingerprint = hashlib.sha256(canonical_body.encode("utf-8")).hexdigest()
-                record, created = BlockedIdentifierCreateRequest.objects.get_or_create(
-                    key=idempotency_key,
-                    defaults={"actor": request.user, "fingerprint": fingerprint},
-                )
-                if not created:
-                    record = BlockedIdentifierCreateRequest.objects.select_for_update().get(pk=record.pk)
-                    if record.actor_id != request.user.pk or record.fingerprint != fingerprint:
-                        raise LabBankAPIException(
-                            code="IDEMPOTENCY_KEY_REUSED",
-                            title="Conflict",
-                            detail="Idempotency key already used with a different request payload or caller.",
-                            status_code=status.HTTP_409_CONFLICT,
-                            type_slug="conflict",
-                        )
-                    return Response(record.response, status=status.HTTP_201_CREATED)
-
+        def perform():
             serializer = BlockedIdentifierInputSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
 
             entry = create_blocked_identifier(actor=request.user, **serializer.validated_data)
-            data = dict(BlockedIdentifierSerializer(entry).data)
+            return dict(BlockedIdentifierSerializer(entry).data)
 
-            if record is not None:
-                record.response = data
-                record.save(update_fields=["response"])
-
-            return Response(data, status=status.HTTP_201_CREATED)
+        return idempotent_post(
+            request, model=BlockedIdentifierCreateRequest, payload=request.data,
+            perform=perform, status_code=status.HTTP_201_CREATED,
+        )
 
 
 class BlockedIdentifierDetailView(APIView):

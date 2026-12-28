@@ -49,6 +49,7 @@ def test_create_update_and_read_audit(client_manager, payload):
     assert history[1]["before"] is None
 
 
+@pytest.mark.usefixtures("healthy_ledger")
 def test_managed_rules_change_assessment_decisions(client_manager, django_user_model):
     manager, _ = client_manager
     payment_user = django_user_model.objects.create_user("rule-payment-service")
@@ -73,7 +74,8 @@ def test_managed_rules_change_assessment_decisions(client_manager, django_user_m
     payload["transaction_id"] = str(uuid.uuid4())
     second = payment.post("/api/v1/risk-assessments", payload, format="json")
     assert second.status_code == 201
-    assert second.data["decision"] == "APPROVE"
+    assert second.data["decision"] == "REVIEW"
+    assert second.data["reasons"][0]["code"] == "NO_ACTIVE_RULES"
 
 
 def test_post_replay_and_conflict(client_manager, payload):
@@ -265,3 +267,18 @@ def test_concurrent_patch_allows_only_one_revision(client_manager, payload):
     rule = RiskRule.objects.get(pk=rule_id)
     assert rule.revision == 2
     assert rule.history.count() == 2
+
+
+@pytest.mark.parametrize(("kind", "parameters"), [
+    ("AMOUNT_LIMIT", {"max_amount": 100, "max_dialy_amount": 1}),
+    ("BLOCKLIST", {"blocked_ibans": "IR123"}),
+    ("BLOCKLIST", {"blocked_account_ids": ["unknown"]}),
+    ("BLOCKLIST", {"unexpected": []}),
+    ("BLOCKLIST", {"blocked_targets": [None]}),
+])
+def test_strict_rule_schema(client_manager, payload, kind, parameters):
+    client, _ = client_manager
+    response = client.post(URL, {**payload, "type": kind, "parameters": parameters}, format="json")
+    assert response.status_code == 400
+    assert "ErrorDetail" not in response.json()["detail"]
+    assert not RiskRule.objects.exists()

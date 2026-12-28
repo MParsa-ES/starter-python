@@ -45,6 +45,7 @@ class DeliveryAttemptOutcome:
     delivered: bool
     attempts: int
     last_error: str | None = None
+    retryable: bool = False
 
 
 class S3PayCallbackClient:
@@ -100,7 +101,7 @@ class S3PayCallbackClient:
                 }
                 try:
                     response = http.post(url, json=payload, headers=headers)
-                except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as exc:
                     last_error = f"{type(exc).__name__}: {exc}"
                     logger.warning(
                         "s3_callback attempt=%s/%s delivery_id=%s result=%s correlation_id=%s",
@@ -111,7 +112,7 @@ class S3PayCallbackClient:
                         correlation_id,
                     )
                     if attempt == self._max_attempts:
-                        return DeliveryAttemptOutcome(delivered=False, attempts=attempt, last_error=last_error)
+                        return DeliveryAttemptOutcome(False, attempt, last_error, retryable=True)
                 except httpx.HTTPError as exc:
                     last_error = f"{type(exc).__name__}: {exc}"
                     logger.error(
@@ -134,11 +135,11 @@ class S3PayCallbackClient:
                         return DeliveryAttemptOutcome(delivered=True, attempts=attempt, last_error=None)
 
                     last_error = f"S3-PAY returned HTTP {response.status_code}"
-                    if response.status_code != 503:
+                    if response.status_code not in (408, 429) and not 500 <= response.status_code < 600:
                         return DeliveryAttemptOutcome(delivered=False, attempts=attempt, last_error=last_error)
 
                     if attempt == self._max_attempts:
-                        return DeliveryAttemptOutcome(delivered=False, attempts=attempt, last_error=last_error)
+                        return DeliveryAttemptOutcome(False, attempt, last_error, retryable=True)
 
                 self._sleep(random.uniform(0, 0.1 * (2 ** (attempt - 1))))
 

@@ -1,9 +1,9 @@
 # LabBank S4-RSK
 
 The official service is **Django + Django REST Framework on port 8084**, backed
-by PostgreSQL. `main.py` is the historical Session 01 FastAPI exercise; it is
-preserved as course evidence and is not the service entry point. Do not use
-`uvicorn main:app` to run S4-RSK.
+by PostgreSQL. The container runs Gunicorn with `config.wsgi:application`.
+Install `requirements.txt` for runtime or `requirements-dev.txt` for local tests and linting.
+See [S4 rollout](docs/s4-risk-rollout.md) for staging configuration and worker commands.
 
 ## First run (PowerShell, repository root)
 
@@ -11,7 +11,7 @@ Requirements: Python 3.12, Docker Desktop with Linux containers, Git.
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 Copy-Item s4_rsk/.env.example s4_rsk/.env
 docker compose up -d s4-rsk-db
 .\.venv\Scripts\python.exe s4_rsk/manage.py migrate

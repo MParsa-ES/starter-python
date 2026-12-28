@@ -17,6 +17,7 @@ class ReviewItemSerializer(serializers.ModelSerializer):
             "transaction_id",
             "state",
             "claimed_by",
+            "reclaimable",
             "created_at",
         )
         read_only_fields = fields

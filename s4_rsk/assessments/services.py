@@ -24,6 +24,7 @@ from assessments.models import (
     RiskAssessment,
 )
 from assessments.quota import lock_account, quota_totals, reserve_quota
+from blocklist.selectors import matches_registry
 from common.concurrency import SQLSTATE_UNIQUE_VIOLATION, pg_constraint_name, pg_sqlstate, with_db_retry
 from common.exceptions import LabBankAPIException
 from common.middleware import get_correlation_id
@@ -54,14 +55,14 @@ def fetch_ledger_history_for_assessment(
     evaluated_at=None,
     correlation_id: str | None = None,
     ledger_client: LedgerClient | None = None,
-) -> LedgerHistory | None:
+) -> LedgerHistory:
     """
     Fetch recent debit history from S2-LDG BEFORE opening any database transaction,
     so network I/O never holds PostgreSQL row/index locks.
     """
     client = ledger_client if ledger_client is not None else _build_ledger_client()
     if client is None:
-        return None
+        return LedgerHistory("LEDGER_UNAVAILABLE", forced_decision=DecisionType.REVIEW)
     now = evaluated_at or timezone.now()
     tehran_now = now.astimezone(settings.BUSINESS_TIMEZONE)
     tehran_day_start = tehran_now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -130,7 +131,7 @@ def evaluate_and_persist_assessment(
     correlation_id = get_correlation_id() or ""
     evaluated_at = timezone.now()
 
-    if not ledger_history_prefetched:
+    if not ledger_history_prefetched or ledger_history is None:
         ledger_history = fetch_ledger_history_for_assessment(
             source_account_id=source_account_id,
             evaluated_at=evaluated_at,
@@ -148,6 +149,7 @@ def evaluate_and_persist_assessment(
                 velocity_count, velocity_amount = quota_totals(source_account_id, evaluated_at)
 
             ctx = EvaluationContext(
+                registry_match=matches_registry(source_account_id, destination_account_id, destination_iban),
                 transaction_id=transaction_id,
                 transfer_type=transfer_type,
                 source_account_id=source_account_id,

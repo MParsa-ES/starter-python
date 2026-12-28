@@ -1,5 +1,8 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 from uuid6 import uuid7
 
 from assessments.models import RiskAssessment
@@ -45,6 +48,11 @@ class ManualReviewItem(models.Model):
     claimed_at = models.DateTimeField(null=True, blank=True)
     decided_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    @property
+    def reclaimable(self) -> bool:
+        return (self.state == ReviewState.CLAIMED and self.claimed_at is not None
+                and self.claimed_at <= timezone.now() - timedelta(minutes=settings.REVIEW_CLAIM_MINUTES))
 
     class Meta:
         db_table = "rsk_manual_review_items"

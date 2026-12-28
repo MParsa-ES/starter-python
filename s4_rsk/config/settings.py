@@ -27,6 +27,7 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
+REVIEW_CLAIM_MINUTES = max(1, env.int("REVIEW_CLAIM_MINUTES", default=30))
 SERVICE_NAME = env("SERVICE_NAME", default="s4-rsk")
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 # CORS: origins allowed to call this API from a browser (frontend dev server)
@@ -147,6 +148,17 @@ if not DEBUG and (not JWT_SIGNING_KEY or JWT_SIGNING_KEY == SECRET_KEY):
 
     raise ImproperlyConfigured("Set a distinct JWT_SIGNING_KEY when DEBUG=False.")
 
+S3_TO_S4_SERVICE_USERNAME = env("S3_TO_S4_SERVICE_USERNAME", default="payment_service")
+S3_TO_S4_SERVICE_PASSWORD = env("S3_TO_S4_SERVICE_PASSWORD", default="")
+if not DEBUG:
+    from django.core.exceptions import ImproperlyConfigured
+
+    credentials = [SECRET_KEY, JWT_SIGNING_KEY, DATABASES["default"]["PASSWORD"]]
+    if S3_TO_S4_SERVICE_PASSWORD:
+        credentials.append(S3_TO_S4_SERVICE_PASSWORD)
+    if len(set(credentials)) != len(credentials):
+        raise ImproperlyConfigured("Use separate Django, JWT, database and payment service secrets.")
+
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=5),
     "REFRESH_TOKEN_LIFETIME": timedelta(hours=8),
@@ -189,11 +201,11 @@ if not 1 <= S4_CALLBACK_JWT_TTL_SECONDS <= 300:
     from django.core.exceptions import ImproperlyConfigured
 
     raise ImproperlyConfigured("S4_CALLBACK_JWT_TTL_SECONDS must be between 1 and 300 seconds.")
-if not S4_CALLBACK_EPHEMERAL_KEY and not S4_CALLBACK_PRIVATE_KEY_PEM:
+if not S4_CALLBACK_PRIVATE_KEY_PEM and (not DEBUG or not S4_CALLBACK_EPHEMERAL_KEY):
     from django.core.exceptions import ImproperlyConfigured
 
     raise ImproperlyConfigured(
-        "Set S4_CALLBACK_PRIVATE_KEY_PEM when S4_CALLBACK_EPHEMERAL_KEY=False."
+        "Set S4_CALLBACK_PRIVATE_KEY_PEM. Ephemeral keys require DEBUG=True and S4_CALLBACK_EPHEMERAL_KEY=True."
     )
 if S4_CALLBACK_EPHEMERAL_KEY and not S4_CALLBACK_PRIVATE_KEY_PEM:
     from cryptography.hazmat.primitives import serialization

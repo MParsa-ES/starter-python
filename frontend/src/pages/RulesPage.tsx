@@ -19,19 +19,16 @@ function unsafeNumbers(value: unknown): boolean {
 }
 
 const limits = [
-  ["max_amount", "Per transfer (IRR)"],
-  ["max_daily_amount", "Daily amount (IRR)"],
-  ["max_daily_count", "Daily transfer count"],
+  ["max_amount", "سقف هر انتقال (ریال)"],
+  ["max_daily_amount", "سقف مبلغ روزانه (ریال)"],
+  ["max_daily_count", "سقف تعداد انتقال روزانه"],
 ] as const;
 
-function readParameters(text: string): Record<string, unknown> | null {
-  try {
-    const value = JSON.parse(text);
-    return value && typeof value === "object" && !Array.isArray(value) && !unsafeNumbers(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
+const lists = [
+  ["blocked_ibans", "شباهای مسدود"],
+  ["blocked_account_ids", "شناسهٔ حساب‌های مسدود (UUID)"],
+  ["blocked_targets", "ترکیب شبا و شناسهٔ حساب"],
+] as const;
 
 export function RulesPage({ onNavigate }: RulesPageProps = {}) {
   const { session, isAuthenticated, refreshAccessToken } = useAuth();
@@ -44,8 +41,8 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
   const [editing, setEditing] = useState<Rule | null>(null);
   const [name, setName] = useState("");
   const [type, setType] = useState<Rule["type"]>("AMOUNT_LIMIT");
-  const [parameters, setParameters] = useState('{"max_amount": 100}');
-  const [otherParameters, setOtherParameters] = useState("{}");
+  const [draft, setParameters] = useState<Record<string, unknown>>({ max_amount: 100 });
+  const [otherParameters, setOtherParameters] = useState<Record<string, unknown>>({});
   const [enabled, setEnabled] = useState(false);
   const [effectiveAt, setEffectiveAt] = useState("");
   const [problem, setProblem] = useState<ProblemDetailsBody | null>(null);
@@ -54,21 +51,19 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
   const pendingCreate = useRef<{ body: string; key: string } | null>(null);
 
   const activeToken = session?.accessToken ?? manualToken;
-  const draft = readParameters(parameters);
 
   function changeParameter(key: string, value: string) {
-    if (!draft) return;
     const updated = { ...draft };
     if (!value) delete updated[key];
     else if (key === "decision") updated[key] = value;
     else if (/^\d+$/.test(value) && Number.isSafeInteger(Number(value))) updated[key] = Number(value);
     else updated[key] = value; // Keep invalid input visible without rounding it.
-    setParameters(JSON.stringify(updated, null, 2));
+    setParameters(updated);
   }
 
   function fail(error: unknown, status: number) {
     const body = error as Partial<ProblemDetailsBody> | undefined;
-    setProblem({ title: body?.title ?? "Server communication error", status, ...body });
+    setProblem({ title: body?.title ?? "خطا در ارتباط با سرور", status, ...body });
   }
 
   useEffect(() => {
@@ -84,7 +79,7 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
         if (!active) return;
         if (error || !data) {
           const body = error as Partial<ProblemDetailsBody> | undefined;
-          setProblem({ title: body?.title ?? "Server communication error", status: response.status, ...body });
+          setProblem({ title: body?.title ?? "خطا در ارتباط با سرور", status: response.status, ...body });
           return;
         }
         setProblem(null);
@@ -92,7 +87,7 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
         setCursor(data.next_cursor);
       })
       .catch(() => {
-        if (active) setMessage("Could not connect to the server.");
+        if (active) setMessage("ارتباط با سرور برقرار نشد.");
       });
     return () => {
       active = false;
@@ -121,7 +116,7 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
       setRules((previous) => (next ? [...previous, ...res.data.items] : res.data.items));
       setCursor(res.data.next_cursor);
     } catch {
-      setMessage("Could not connect to the server.");
+      setMessage("ارتباط با سرور برقرار نشد.");
     }
   }
 
@@ -148,19 +143,19 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
       setHistory((previous) => (next ? [...previous, ...res.data.items] : res.data.items));
       setHistoryCursor(res.data.next_cursor);
     } catch {
-      setMessage("Could not connect to the server.");
+      setMessage("ارتباط با سرور برقرار نشد.");
     }
   }
 
   function edit(rule: Rule) {
     if (unsafeNumbers(rule.parameters)) {
-      setMessage("Numbers outside the browser's safe integer range cannot be edited here; use the API.");
+      setMessage("مقدار این قانون از محدودهٔ اعداد دقیق مرورگر خارج است. برای ویرایش از API استفاده کنید.");
       return;
     }
     setEditing(rule);
     setName(rule.name);
     setType(rule.type);
-    setParameters(JSON.stringify(rule.parameters, null, 2));
+    setParameters({ ...rule.parameters });
     setEnabled(rule.enabled);
     setEffectiveAt(rule.effective_at);
     setMessage("");
@@ -170,8 +165,8 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
     setEditing(null);
     setName("");
     setType("AMOUNT_LIMIT");
-    setParameters('{"max_amount": 100}');
-    setOtherParameters("{}");
+    setParameters({ max_amount: 100 });
+    setOtherParameters({});
     setEnabled(false);
     setEffectiveAt("");
   }
@@ -180,9 +175,29 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
     event.preventDefault();
     setProblem(null);
     setMessage("");
-    const parsed = draft;
-    if (!parsed || (effectiveAt && (!/(Z|[+-]\d{2}:\d{2})$/i.test(effectiveAt) || Number.isNaN(Date.parse(effectiveAt))))) {
-      setMessage("Parameters must be a JSON object with safe integers and a valid time.");
+    const parsed = { ...draft };
+    if (type === "BLOCKLIST") {
+      for (const [key, label] of lists) {
+        const input = parsed[key];
+        if (input === undefined) continue;
+        const values = (Array.isArray(input) ? input.join("\n") : String(input)).split(/[\s,]+/).filter(Boolean);
+        if (!values.length) {
+          delete parsed[key];
+          continue;
+        }
+        for (const value of values) {
+          const iban = /^IR[0-9]{24}$/.test(value);
+          const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
+          if (!((key !== "blocked_account_ids" && iban) || (key !== "blocked_ibans" && uuid))) {
+            setMessage('مقدار نامعتبر در فیلد ' + label);
+            return;
+          }
+        }
+        parsed[key] = values;
+      }
+    }
+    if (effectiveAt && (!/(Z|[+-]\d{2}:\d{2})$/i.test(effectiveAt) || Number.isNaN(Date.parse(effectiveAt)))) {
+      setMessage("زمان معتبر را با منطقهٔ زمانی وارد کنید.");
       return;
     }
     if (type === "AMOUNT_LIMIT") {
@@ -190,12 +205,12 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
         if (key !== "max_amount" && !(key in parsed)) continue;
         const value = parsed[key];
         if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-          setMessage(`${label} must be a positive safe integer.`);
+          setMessage(`${label} باید عدد صحیح مثبت در محدودهٔ مجاز مرورگر باشد.`);
           return;
         }
       }
       if ("decision" in parsed && parsed.decision !== "REJECT" && parsed.decision !== "REVIEW") {
-        setMessage("Decision must be REJECT or REVIEW.");
+        setMessage("تصمیم باید رد یا بررسی دستی باشد.");
         return;
       }
     }
@@ -226,46 +241,44 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
             body: createBody,
           });
       if (result.error || !result.data) {
+        if (result.response.status === 409) await loadRules();
         fail(result.error, result.response.status);
-        if (result.response.status === 409) {
-          await loadRules();
-        }
         return;
       }
       pendingCreate.current = null;
       reset();
-      setMessage("Rule saved.");
+      setMessage("قانون ذخیره شد.");
       await loadRules();
     } catch {
-      setMessage("Could not connect to the server; check the rule list before retrying.");
+      setMessage("ارتباط برقرار نشد. پیش از تلاش دوباره، فهرست قوانین را بررسی کنید.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <main className="card rules-card" dir="ltr">
+    <main className="card rules-card" lang="fa" dir="rtl">
       <div className="panel-header">
         <div>
-          <div className="eyebrow-pill">US-02 · Risk Rules &amp; Audit History</div>
-          <h1>Risk rule management</h1>
-          <p className="sub">Create, edit, and review rule history</p>
+          <div className="eyebrow-pill">قوانین ریسک و تاریخچهٔ تغییرات</div>
+          <h1>مدیریت قوانین ریسک</h1>
+          <p className="sub">ایجاد و ویرایش قوانین و مشاهدهٔ تاریخچهٔ هر نسخه</p>
         </div>
         <button type="button" disabled={!activeToken} onClick={() => void loadRules()}>
-          Load rules
+          دریافت قوانین
         </button>
       </div>
 
       {isAuthenticated && session ? (
         <p className="hint-box">
-          Authenticated via active session as <strong>{session.username}</strong> (<code>manager</code> role required).
+          کاربر فعلی <bdi>{session.username}</bdi> است. دسترسی مدیر لازم است.
         </p>
       ) : (
         <div className="hint-box">
           <label>
-            Manager token
+            توکن مدیر
             <input
-              type="password"
+              type="password" dir="ltr"
               value={manualToken}
               onChange={(event) => {
                 setManualToken(event.target.value);
@@ -281,7 +294,7 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
           </label>
           {onNavigate && (
             <button type="button" className="btn-secondary" onClick={() => onNavigate("/login")}>
-              Or sign in with account
+              ورود با حساب کاربری
             </button>
           )}
         </div>
@@ -291,55 +304,72 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
       {message && <p role="status" className="badge ok">{message}</p>}
 
       <form onSubmit={(event) => void save(event)}>
-        <h2>{editing ? `Edit revision ${editing.revision}` : "New rule"}</h2>
+        <h2>{editing ? `ویرایش نسخهٔ ${editing.revision}` : "قانون جدید"}</h2>
         <label>
-          Name
+          نام قانون
           <input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
         </label>
         <label>
-          Type
+          نوع قانون
           <select
             disabled={!!editing}
             value={type}
             onChange={(event) => {
               const next = event.target.value as Rule["type"];
               setType(next);
-              setOtherParameters(parameters);
+              setOtherParameters(draft);
               setParameters(otherParameters);
             }}
           >
-            <option value="AMOUNT_LIMIT">Amount limit</option>
-            <option value="BLOCKLIST">Blocklist</option>
+            <option value="AMOUNT_LIMIT">سقف انتقال</option>
+            <option value="BLOCKLIST">فهرست سیاه</option>
           </select>
         </label>
         {type === "AMOUNT_LIMIT" && (
-          <fieldset disabled={!draft || busy}>
-            <legend>Transfer limits</legend>
-            <p className="sub">Leave either daily limit blank to omit it. Amounts are in IRR.</p>
-            {!draft && <p>Correct the JSON below to edit these fields.</p>}
+          <fieldset disabled={busy}>
+            <legend>محدودیت‌های انتقال</legend>
+            <p className="sub">مبلغ‌ها به ریال هستند. برای حذف هر سقف روزانه، فیلد آن را خالی بگذارید.</p>
             {limits.map(([key, label]) => (
               <label key={key}>
                 {label}
-                <input inputMode="numeric" value={String(draft?.[key] ?? "")}
+                <input dir="ltr" inputMode="numeric" value={String(draft?.[key] ?? "")}
                   onChange={(event) => changeParameter(key, event.target.value)} />
               </label>
             ))}
             <label>
-              Decision on limit breach
+              تصمیم هنگام عبور از سقف
               <select value={String(draft?.decision ?? "")} onChange={(event) => changeParameter("decision", event.target.value)}>
-                <option value="">Default (REJECT)</option>
-                <option value="REJECT">Reject</option>
-                <option value="REVIEW">Manual review</option>
+                <option value="">پیش‌فرض (رد)</option>
+                <option value="REJECT">رد</option>
+                <option value="REVIEW">بررسی دستی</option>
+              </select>
+            </label>
+          </fieldset>
+        )}
+        {type === "BLOCKLIST" && (
+          <fieldset disabled={busy}>
+            <legend>قانون فهرست سیاه</legend>
+            <p>هر شناسه را در یک خط وارد کنید. انتقال‌های منطبق با فهرست سیاه فعال همیشه رد می‌شوند.</p>
+            {lists.map(([key, label]) => {
+              const value = draft[key];
+              return <label key={key}>
+                {label}
+                <textarea dir="ltr" value={Array.isArray(value) ? value.join("\n") : String(value ?? "")}
+                  onChange={(event) => setParameters({ ...draft, [key]: event.target.value })} />
+              </label>;
+            })}
+            <label>
+              تصمیم برای شناسه‌های این قانون
+              <select value={String(draft.decision ?? "")} onChange={(event) => changeParameter("decision", event.target.value)}>
+                <option value="">پیش‌فرض (رد)</option>
+                <option value="REJECT">رد</option>
+                <option value="REVIEW">بررسی دستی</option>
               </select>
             </label>
           </fieldset>
         )}
         <label>
-          Parameters (JSON)
-          <textarea value={parameters} onChange={(event) => setParameters(event.target.value)} />
-        </label>
-        <label>
-          Effective time (ISO 8601 with time zone)
+          زمان اجرا با منطقهٔ زمانی (ISO 8601)
           <input
             dir="ltr"
             placeholder="2026-11-26T12:00:00Z"
@@ -348,54 +378,54 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
           />
         </label>
         <label>
-          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> Enabled
+          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> فعال
         </label>
         <button disabled={!activeToken || busy} type="submit">
-          Save
+          ذخیره
         </button>
         {editing && (
           <button type="button" className="btn-secondary" onClick={reset}>
-            Cancel
+            انصراف
           </button>
         )}
       </form>
 
-      <h2>Rules ({rules.length})</h2>
+      <h2>قوانین ({rules.length})</h2>
       {rules.map((rule) => (
         <section className="rule-item" key={rule.id}>
           <div className="panel-header">
             <div>
               <h2>{rule.name}</h2>
               <p className="sub">
-                {rule.type} · Revision {rule.revision} ·{" "}
+                {rule.type === "AMOUNT_LIMIT" ? "سقف انتقال" : "فهرست سیاه"} · نسخهٔ {rule.revision} ·{" "}
                 <span className={`status-pill ${rule.enabled ? "pill-approve" : "pill-muted"}`}>
-                  {rule.enabled ? "Enabled" : "Disabled"}
+                  {rule.enabled ? "فعال" : "غیرفعال"}
                 </span>
               </p>
             </div>
             <code className="muted-line" dir="ltr">{rule.effective_at}</code>
           </div>
-          <pre>{JSON.stringify(rule.parameters, null, 2)}</pre>
+          <pre dir="ltr">{JSON.stringify(rule.parameters, null, 2)}</pre>
           <button type="button" onClick={() => edit(rule)}>
-            Edit
+            ویرایش
           </button>
           <button type="button" className="btn-secondary" onClick={() => void loadHistory(rule.id)}>
-            History
+            تاریخچه
           </button>
           {historyRule === rule.id && (
             <div>
-              <h3>History</h3>
+              <h3>تاریخچه</h3>
               {history.map((item) => (
                 <section key={item.revision}>
                   <p>
-                    Revision {item.revision} · {item.actor} · {item.changed_at}
+                    نسخهٔ {item.revision} · {item.actor} · {item.changed_at}
                   </p>
-                  <pre>{JSON.stringify({ before: item.before, after: item.after }, null, 2)}</pre>
+                  <pre dir="ltr">{JSON.stringify({ before: item.before, after: item.after }, null, 2)}</pre>
                 </section>
               ))}
               {historyCursor && (
                 <button type="button" className="btn-secondary" onClick={() => void loadHistory(rule.id, historyCursor)}>
-                  More history
+                  تاریخچهٔ بیشتر
                 </button>
               )}
             </div>
@@ -404,7 +434,7 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
       ))}
       {cursor && (
         <button type="button" className="btn-secondary" onClick={() => void loadRules(cursor)}>
-          More rules
+          قوانین بیشتر
         </button>
       )}
     </main>

@@ -2,8 +2,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.apps import apps
-
 from assessments.models import DecisionType, TransferType
 from integrations.ledger_client import (
     STATUS_ACCOUNT_NOT_FOUND,
@@ -33,6 +31,7 @@ class EvaluationContext:
     amount: int
     currency: str
     ledger_history: LedgerHistory | None = None
+    registry_match: bool = False
     velocity_data_complete: bool = False
     velocity_debit_count: int = 0
     velocity_debit_amount: int = 0
@@ -159,17 +158,6 @@ def _evaluate_amount_limit(ctx: EvaluationContext, rule: RiskRule) -> list[RuleM
     return matches
 
 
-def _is_blocked_in_registry(targets: set[str]) -> bool:
-    """Forward-compatible check for BlockedIdentifier once US-05A is merged."""
-    for app_label in ("blocklist", "rules", "assessments"):
-        try:
-            model = apps.get_model(app_label, "BlockedIdentifier")
-        except LookupError:
-            continue
-        return model.objects.filter(active=True, value__in=targets).exists()
-    return False
-
-
 def _evaluate_blocklist(ctx: EvaluationContext, rule: RiskRule) -> list[RuleMatch]:
     targets = {str(ctx.source_account_id)}
     if ctx.destination_target:
@@ -182,11 +170,11 @@ def _evaluate_blocklist(ctx: EvaluationContext, rule: RiskRule) -> list[RuleMatc
         if isinstance(values, list):
             inline_blocked.update(str(item) for item in values)
 
-    matched = bool(targets & inline_blocked) or _is_blocked_in_registry(targets)
+    matched = bool(targets & inline_blocked) or ctx.registry_match
     if not matched:
         return []
 
-    decision = _resolve_rule_decision(params, default=DecisionType.REJECT)
+    decision = DecisionType.REJECT if ctx.registry_match else _resolve_rule_decision(params)
     return [
         RuleMatch(
             code="BLOCKLIST_MATCH",
@@ -224,11 +212,18 @@ def evaluate_rules(ctx: EvaluationContext, rules: Iterable[RiskRule]) -> Evaluat
             )
         )
 
+    rules = list(rules)
     for rule in rules:
         evaluator = _EVALUATORS.get(rule.type)
         if evaluator is None:
             continue
         matches.extend(evaluator(ctx, rule))
+
+    if ctx.registry_match and not any(m.code == "BLOCKLIST_MATCH" and m.decision == DecisionType.REJECT
+                                      for m in matches):
+        matches.append(RuleMatch("BLOCKLIST_MATCH", "An identifier is on the active blocklist.", DecisionType.REJECT))
+    if not rules and not matches:
+        matches.append(RuleMatch("NO_ACTIVE_RULES", "No active rules. Manual review required.", DecisionType.REVIEW))
 
     if not matches:
         default_reason = RuleMatch(
