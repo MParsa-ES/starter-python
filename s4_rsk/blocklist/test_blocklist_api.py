@@ -11,6 +11,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from assessments.models import DecisionType, TransferType
+from common.testing import TEST_S3_SERVICE_KEY
 from rules.models import RiskRule
 
 from .models import BlockedIdentifier, BlockedIdentifierCreateRequest
@@ -121,6 +122,17 @@ def test_list_cursor_pagination_and_invalid_filters(manager_client):
     assert bad_active.status_code == 400
     assert bad_active["Content-Type"] == "application/problem+json"
     assert bad_active.data["code"] == "VALIDATION_ERROR"
+
+    too_many = client.get(URL, {"limit": 100000})
+    assert too_many.status_code == 400
+    assert too_many["Content-Type"] == "application/problem+json"
+    assert BlockedIdentifier.objects.count() == 3
+
+    bad_input = "sensitive-unexpected-field"
+    invalid = client.post(URL, {"kind": bad_input, "value": VALID_IBAN_1, "reason": "Invalid"}, format="json")
+    assert invalid.status_code == 400
+    assert bad_input not in str(invalid.data)
+    assert BlockedIdentifier.objects.count() == 3
 
     bad_cursor = client.get(URL, {"cursor": "not-a-valid-cursor"})
     assert bad_cursor.status_code == 404
@@ -299,6 +311,7 @@ def test_blocklist_entry_integrates_with_risk_assessment_engine(manager_client, 
     pay_user = django_user_model.objects.create_user("s3-pay-blocklist-test")
     pay_user.groups.add(Group.objects.get_or_create(name="payment_service")[0])
     pay_client = _auth_client(pay_user)
+    pay_client.defaults["HTTP_X_SERVICE_KEY"] = TEST_S3_SERVICE_KEY
 
     blocked = mgr_client.post(
         URL,

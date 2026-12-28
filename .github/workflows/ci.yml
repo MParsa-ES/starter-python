@@ -21,10 +21,9 @@ jobs:
           fetch-depth: 0
 
       - name: Scan repository for leaked secrets
-        uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_COMMENTS: "false"
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks git . --redact -v --exit-code 1
 
   test-and-lint:
     name: backend
@@ -148,6 +147,9 @@ jobs:
           if [ ! -f s4_rsk/.env ] && [ -f s4_rsk/.env.example ]; then
             cp s4_rsk/.env.example s4_rsk/.env
           fi
+          service_key=$(openssl rand -hex 32)
+          echo "SERVICE_KEY=$service_key" >> "$GITHUB_ENV"
+          echo "S3_TO_S4_SERVICE_KEY_SHA256=$(printf '%s' "$service_key" | sha256sum | cut -d' ' -f1)" >> s4_rsk/.env
 
       - name: Start stack with perf override (S2-LDG disabled)
         run: |
@@ -185,6 +187,7 @@ jobs:
         run: |
           COOL_DOWN=0 AUTH_USER=s3-service AUTH_PASS=pass \
           bash perf/run.sh k6/post.js 1 \
+            -e SERVICE_KEY="$SERVICE_KEY" \
             -e NAME=ci-smoke \
             -e BASE_URL=http://s4-rsk:8084/api/v1 \
             -e PATH_TEMPLATE=/risk-assessments \

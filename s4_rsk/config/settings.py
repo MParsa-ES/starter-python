@@ -28,6 +28,7 @@ SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
 SERVICE_NAME = env("SERVICE_NAME", default="s4-rsk")
+DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 # CORS: origins allowed to call this API from a browser (frontend dev server)
 CORS_ALLOWED_ORIGINS = env.list(
     "CORS_ALLOWED_ORIGINS",
@@ -63,6 +64,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "common.middleware.CorrelationIdMiddleware",  # GEN-08: Must be first
+    "common.middleware.RequestBodyLimitMiddleware",
     "common.metrics.RedMetricsMiddleware",  # Session 11: Prometheus RED metrics
     "corsheaders.middleware.CorsMiddleware",  # must be before CommonMiddleware
     "django.middleware.security.SecurityMiddleware",
@@ -139,6 +141,7 @@ REST_FRAMEWORK = {
 }
 
 JWT_SIGNING_KEY = env("JWT_SIGNING_KEY", default=SECRET_KEY if DEBUG else None)
+S3_TO_S4_SERVICE_KEY_SHA256 = env("S3_TO_S4_SERVICE_KEY_SHA256", default="")
 if not DEBUG and (not JWT_SIGNING_KEY or JWT_SIGNING_KEY == SECRET_KEY):
     from django.core.exceptions import ImproperlyConfigured
 

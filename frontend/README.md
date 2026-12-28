@@ -18,6 +18,7 @@ Web console for the **S4-RSK (Risk & Fraud)** service, built with React 19, Type
 ## Security Note
 
 Access and refresh JWTs are kept strictly in React memory (`src/auth/AuthProvider.tsx`) and are never written to `localStorage` or `sessionStorage`.
+Health and readiness requests use same-origin `/api/probes/health` and `/api/probes/ready`; nginx and the Vite development proxy forward them to the backend.
 
 ## Folder Structure (`src/`)
 

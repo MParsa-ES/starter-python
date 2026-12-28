@@ -21,7 +21,7 @@ describe("App / HealthPage (component)", () => {
 
     expect(fetchProbe).toHaveBeenCalledTimes(2);
     expect(fetchProbe.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
-      expect.stringMatching(/\/health$/), expect.stringMatching(/\/ready$/),
+      "/api/probes/health", "/api/probes/ready",
     ]));
     expect(await screen.findByText(/Database connected/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Liveness" })).toHaveAttribute("aria-busy", "true");

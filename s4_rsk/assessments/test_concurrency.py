@@ -29,6 +29,7 @@ from assessments.models import (
     VelocityDebitLine,
     VelocityLedgerEntry,
 )
+from common.testing import TEST_S3_SERVICE_KEY
 
 VALID_SOURCE_ACCOUNT_ID = "0192a7d1-0001-7000-8000-00000000a001"
 VALID_DEST_ACCOUNT_ID = "0192a7d1-0002-7000-8000-00000000a002"
@@ -75,6 +76,7 @@ def test_ten_concurrent_assessments_same_transaction_id_persist_single_decision(
     def send_one(_: int) -> tuple[int, dict, str]:
         headers = {
             "Authorization": f"Bearer {token}",
+            "X-Service-Key": TEST_S3_SERVICE_KEY,
             "Idempotency-Key": str(uuid.uuid4()),
             "X-Correlation-ID": f"cs2-conc-{uuid.uuid4().hex[:8]}",
         }
@@ -313,6 +315,7 @@ def test_ten_concurrent_same_idempotency_key_creates_single_assessment(live_serv
     def send_one(_: int) -> tuple[int, dict, str]:
         headers = {
             "Authorization": f"Bearer {token}",
+            "X-Service-Key": TEST_S3_SERVICE_KEY,
             "Idempotency-Key": str(idempotency_key),
             "X-Correlation-ID": f"idem-conc-{uuid.uuid4().hex[:8]}",
         }

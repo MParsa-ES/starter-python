@@ -16,6 +16,7 @@ from assessments.models import (
     RiskAssessment,
     TransferType,
 )
+from common.testing import TEST_S3_SERVICE_KEY
 from deliveries.models import Delivery, DeliveryStatus
 from reviews.services import claim_review_item, decide_review_item, enqueue_review_item
 
@@ -28,7 +29,9 @@ pytestmark = pytest.mark.django_db
 
 def _auth_client(user) -> APIClient:
     client = APIClient()
-    client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(user)}")
+    client.credentials(
+        HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(user)}", HTTP_X_SERVICE_KEY=TEST_S3_SERVICE_KEY
+    )
     return client
 
 

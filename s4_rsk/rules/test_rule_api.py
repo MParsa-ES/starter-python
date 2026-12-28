@@ -8,6 +8,8 @@ from django.db import DatabaseError, connection, transaction
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
+from common.testing import TEST_S3_SERVICE_KEY
+
 from .models import RiskRule, RuleRevision
 
 URL = "/api/v1/risk-rules"
@@ -51,7 +53,7 @@ def test_managed_rules_change_assessment_decisions(client_manager, django_user_m
     manager, _ = client_manager
     payment_user = django_user_model.objects.create_user("rule-payment-service")
     payment_user.groups.add(Group.objects.get_or_create(name="payment_service")[0])
-    payment = APIClient()
+    payment = APIClient(HTTP_X_SERVICE_KEY=TEST_S3_SERVICE_KEY)
     payment.force_authenticate(user=payment_user)
     created = manager.post(URL, {
         "name": "Active limit", "type": "AMOUNT_LIMIT", "parameters": {"max_amount": 100}, "enabled": True,
@@ -152,6 +154,39 @@ def test_auth_and_missing_rule(client_manager, payload, django_user_model):
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(other)}")
     assert client.post(URL, payload, format="json").status_code == 403
     assert client.get(f"{URL}/{missing}/audit").status_code == 403
+
+
+@pytest.mark.parametrize("role", [None, "payment_service"])
+def test_non_manager_cannot_change_rule_or_history(client_manager, payload, django_user_model, role):
+    manager, _ = client_manager
+    rule_id = manager.post(URL, payload, format="json").data["id"]
+    attacker = django_user_model.objects.create_user("rule-attacker")
+    if role:
+        attacker.groups.add(Group.objects.get_or_create(name=role)[0])
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(attacker)}")
+
+    assert client.post(URL, {**payload, "name": "injected"}, format="json").status_code == 403
+    response = client.patch(f"{URL}/{rule_id}", {"expected_revision": 1, "name": "injected"}, format="json")
+    assert response.status_code == 403
+    rule = RiskRule.objects.get(pk=rule_id)
+    assert (rule.name, rule.revision) == ("limit", 1)
+    assert RiskRule.objects.count() == 1
+    assert RuleRevision.objects.filter(rule=rule).count() == 1
+
+
+def test_each_rule_change_records_authenticated_actor(client_manager, payload, django_user_model):
+    client, first_manager = client_manager
+    rule_id = client.post(URL, payload, format="json").data["id"]
+    second_manager = django_user_model.objects.create_user("second-rule-manager")
+    second_manager.groups.add(Group.objects.get(name="manager"))
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(second_manager)}")
+    response = client.patch(f"{URL}/{rule_id}", {"expected_revision": 1, "name": "revised"}, format="json")
+    assert response.status_code == 200
+    revisions = list(RuleRevision.objects.filter(rule_id=rule_id).order_by("revision"))
+    assert [(revision.revision, revision.actor_id) for revision in revisions] == [
+        (1, first_manager.pk), (2, second_manager.pk),
+    ]
 
 
 def test_audit_cursor_pages(client_manager, payload):

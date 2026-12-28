@@ -50,10 +50,11 @@ not considered complete.
 
 ## Decisions and current identity model
 
-- S4 currently issues and verifies its own SimpleJWT tokens for its provisioned
-  users, including a payment-service account. It does not validate S1 customer
-  tokens as customer identity. This differs from the exercise's recommended
-  per-caller service-key scheme and requires integration review in RSK-58.
+- S4 issues and verifies SimpleJWT tokens for its provisioned users, including
+  a payment-service account. It does not accept S1 customer tokens as customer
+  identity. The assessment endpoints also require an S3-specific service key;
+  S4 compares its configured digest in constant time. Deployment requires S3
+  to send the new header and both teams to provision matching credentials.
 - Manager, operator, analyst and payment-service permissions come from the
   authenticated user's groups. S4 signs outgoing S3 callbacks with RS256;
   its public key is exposed through JWKS.
@@ -69,8 +70,7 @@ not considered complete.
   may observe requests and tokens. Production requires HTTPS and network controls.
 - HSTS cannot protect the local HTTP Compose deployment; HTTPS termination and
   HSTS remain deployment work.
-- Service-to-service authentication and authorization need agreement with S3
-  and S2 before changing their contracts; current S4 JWT behavior is documented
-  above rather than assumed to implement the exercise's key policy.
+- S3 must adopt and test the new service-key header before shared deployment;
+  S2 integration authentication still requires end-to-end verification.
 - Security headers, CORS, dependency findings, log hygiene and full-history
   secret scanning are assessed in RSK-61 and RSK-62.

@@ -10,6 +10,14 @@
 
 ## ۲. احراز هویت و مجوزها (S3-PAY → S4-RSK)
 
+**Session 12 integration change:** In addition to the bearer token, Payment must
+send `X-Service-Key` on both risk-assessment endpoints. Configure the caller's
+secret as `S3_TO_S4_SERVICE_KEY` and configure Risk with its lowercase SHA-256
+hex digest as `S3_TO_S4_SERVICE_KEY_SHA256`. Missing, unknown, or unconfigured
+keys return 401; a valid caller without the required role returns 403. Provision
+and rotate the secret and digest together through the platform secret manager.
+S3 must implement the header before this change is deployed to shared staging.
+
 - S4-RSK توکن Bearer JWT صادرشده توسط خودش با issuer `labbank-s4-rsk` و audience `labbank-s4-rsk-api` را می‌پذیرد.
 - حساب سرویس پرداخت باید فعال و عضو گروه `payment_service` باشد تا بتواند مسیرهای `POST /api/v1/risk-assessments` و `GET /api/v1/risk-assessments/{decision_id}` را فراخوانی کند. توکن‌های انسانی (`manager`، `operator`، `analyst`) مجوز فراخوانی `POST /api/v1/risk-assessments` را ندارند (`403 FORBIDDEN`).
 - دریافت توکن از مسیر `POST /api/v1/auth/token/` و تمدید آن از `POST /api/v1/auth/token/refresh/` انجام می‌شود (با اسلش پایانی). توکن `access` پنج دقیقه اعتبار دارد و `refresh` با هر بار استفاده می‌چرخد و نمونهٔ قبلی در blacklist ثبت می‌شود.
