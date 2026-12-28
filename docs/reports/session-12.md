@@ -1,55 +1,43 @@
-# Session 12 security report — S4-RSK
+# گزارش جلسه ۱۲ — سرویس S4-RSK
 
-Status: draft. The controls and local results below are on the session 12
-branches and must be verified together after their pull requests are merged.
-The required green CI run and integration release are still pending.
+## ۱. پنج تهدید اصلی
 
-## Main threats
+| تهدید | دسته STRIDE | راهکار | آزمون حمله |
+|---|---|---|---|
+| جعل هویت با توکن نامعتبر یا منقضی | Spoofing | بررسی JWT و پاسخ خطای عمومی | رد توکن نامعتبر و جلوگیری از ساخت قانون |
+| تغییر قانون توسط نقش غیرمجاز | Tampering | محدود کردن تغییر قوانین به مدیر | تلاش نقش‌های دیگر برای تغییر قانون و تاریخچه |
+| انکار تغییر یک قانون | Repudiation | ثبت کاربر و نسخه هر تغییر در تاریخچه | بررسی ثبت هویت مدیر انجام‌دهنده تغییر |
+| تصمیم‌گیری برای بررسی اختصاص‌یافته به اپراتور دیگر | Elevation of privilege | بررسی نقش و اپراتور مسئول بررسی | رد تصمیم اپراتور دیگر با پاسخ 403 |
+| ارسال درخواست بیش از اندازه | Denial of service | محدود کردن اندازه بدنه و تعداد نتایج صفحه | رد بدنه بزرگ و اندازه صفحه نامعتبر |
 
-| Threat | STRIDE | Control | Attack test |
-| --- | --- | --- | --- |
-| Forged or invalid caller token | Spoofing | JWT authentication and generic authentication errors | Invalid, expired, tampered, unsigned, wrong-issuer and refresh tokens cannot create rules. |
-| Unauthorized rule changes | Tampering | Manager-only rule writes | Ordinary users and the payment service cannot create or update rules or history. |
-| Unattributed rule changes | Repudiation | Rule revisions record the authenticated actor | Changes by two managers are attributed to their respective accounts. |
-| Access to another operator's claimed review | Information disclosure | Ownership checks on review decisions | A different operator receives 403 and cannot change the review. |
-| Excessive request body or pagination | Denial of service | Request size and pagination limits | Oversized bodies and invalid limits are rejected. |
+## ۲. آزمون‌های حمله
 
-The full model and scan details are in `docs/threat-model.md` and
-`docs/security.md` once their respective branches have been merged.
+آزمون‌های زیر در [اجرای موفق CI روی شاخه اصلی](https://github.com/MParsa-ES/starter-python/actions/runs/52233094021) اجرا شده‌اند:
 
-## Attack tests and CI
+- `common/test_jwt_auth.py::test_invalid_tokens_cannot_create_rules_or_disclose_failure_details` و `test_expired_and_wrong_audience_tokens_are_rejected`
+- `common/test_jwt_auth.py::test_payment_service_key_is_required_and_cannot_change_rules`
+- `rules/test_rule_api.py::test_non_manager_cannot_change_rule_or_history` و `test_each_rule_change_records_authenticated_actor`
+- `reviews/tests.py::test_state_transition_guards_and_claim_ownership`
+- `common/tests.py::test_oversized_request_is_rejected_before_creating_a_rule` و `rules/tests.py::test_page_limit_accepts_200_and_rejects_larger_values`
 
-The tests above are on the RSK-58, RSK-59 and RSK-60 branches. Their
-targeted local test runs passed. A single green CI run containing all tests
-has not yet been produced; add its link here after the branches are merged.
+## ۳. Gitleaks و اسکن وابستگی‌ها
 
-## Secret and dependency scans
+| بررسی | پیش از تغییر | پس از تغییر |
+|---|---|---|
+| Gitleaks در تاریخچه قابل دسترس | صفر یافته | صفر یافته در اجرای CI |
+| وابستگی‌های Python | ۱۹ گزارش، شامل یک مورد تکراری | صفر آسیب‌پذیری شناخته‌شده |
+| وابستگی‌های فرانت‌اند | یک آسیب‌پذیری بحرانی | صفر آسیب‌پذیری گزارش‌شده |
 
-| Scan | Before | After |
-| --- | --- | --- |
-| Gitleaks, reachable history | 0 findings | 0 findings in the local scan; hosted CI pending |
-| Python dependencies | 19 advisory entries, including a duplicate | 0 known vulnerabilities in the local scan |
-| Frontend dependencies | 1 critical vulnerability | 0 vulnerabilities in the local scan |
+مقدار محرمانه‌ای پیدا نشد و در نتیجه کلیدی به دلیل این اسکن تعویض نشد. بسته‌های Django، Django REST framework، sqlparse و Vite به‌روز شدند. برای وابستگی‌ها استثنایی ثبت نشد؛ الگوهای مجاز موجود در تنظیمات Gitleaks همچنان باید بازبینی شوند. جزئیات در `docs/security.md` آمده است.
 
-No secret was identified or rotated. Django, Django REST framework, sqlparse
-and Vite were updated. Existing Gitleaks allowlist patterns still need review;
-the scan does not establish the state of every remote ref.
+## ۴. تصمیم‌های دسترسی و هویت
 
-## Access and identity decisions
+- اگر اپراتوری برای موردی که به اپراتور دیگری اختصاص یافته تصمیم ثبت کند، پاسخ 403 است؛ چون اپراتورها از قبل به فهرست صف دسترسی دارند و وجود آن مورد پنهان نیست. این تصمیم به معنی اعمال مالکیت مشتری در همه APIها نیست.
+- S4 توکن JWT حساب‌های تعریف‌شده در خودش، از جمله حساب سرویس پرداخت، را بررسی می‌کند و توکن مشتری S1 را به عنوان هویت مشتری نمی‌پذیرد. برای درخواست ارزیابی S3 علاوه بر توکن، کلید سرویس در سربرگ `X-Service-Key` لازم است؛ S4 هش آن را مقایسه می‌کند. پاسخ‌های ارسالی S4 به S3 با RS256 امضا می‌شوند و کلید عمومی از طریق JWKS در دسترس است.
 
-Another operator's claimed review returns 403 because operators can already
-list the queue. S4 currently authenticates its own provisioned user and
-payment-service accounts with SimpleJWT; it does not validate S1 customer
-tokens as customer identity. Outbound callbacks use RS256 and expose a public
-JWKS. Per-caller service keys require agreement with the dependent teams and
-are not yet implemented.
+## ۵. ریسک‌های پذیرفته‌شده و کارهای باقی‌مانده
 
-## Open risks and release dependencies
-
-- HTTP between Compose services and missing HSTS require deployment-level TLS.
-- Required branch protection, log hygiene and full integration verification
-  have not been verified.
-- The S3 payment JWKS configuration requires review and deployment; the
-  platform's `RISK_IMAGE` is currently empty.
-- Publishing the final image and recording its digest, a green platform verify
-  run and the session release tag depend on the reviewed changes being merged.
+- ارتباط داخلی Compose در وضعیت فعلی HTTP است و HSTS ندارد؛ در محیط عملیاتی به TLS و تنظیمات شبکه نیاز است.
+- پذیرش و ارسال کلید جدید توسط S3، تنظیم کلیدهای متناظر و آزمون ارتباط کامل S2 و S3 با S4 هنوز باید در محیط مشترک تأیید شود.
+- دسترسی عملیاتی مبتنی بر نقش است و بررسی مالکیت تک‌تک مشتریان برای همه داده‌ها پیاده‌سازی نشده است؛ این محدودیت باید در طراحی دسترسی محیط عملیاتی در نظر گرفته شود.
+- اجباری بودن بررسی‌های امنیتی در تنظیمات حفاظت شاخه، بازبینی الگوهای مجاز Gitleaks و بررسی نهایی لاگ‌ها نیاز به تأیید دارند.
