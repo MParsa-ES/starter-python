@@ -822,5 +822,5 @@ class TestRiskAssessmentLedgerIntegration:
         )
 
         # 2,000,000 prior debits + 2,500,000 current transfer = 4,500,000 > 4,000,000
-        assert assessment.decision == DecisionType.REJECT
+        assert assessment.decision == DecisionType.REVIEW
         assert [r.code for r in assessment.reasons.all()] == ["DAILY_AMOUNT_LIMIT_EXCEEDED"]

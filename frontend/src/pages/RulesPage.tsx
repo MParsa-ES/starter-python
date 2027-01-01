@@ -20,7 +20,7 @@ function unsafeNumbers(value: unknown): boolean {
 
 const limits = [
   ["max_amount", "سقف هر انتقال (ریال)"],
-  ["max_daily_amount", "سقف مبلغ روزانه (ریال)"],
+  ["max_daily_amount", "آستانه ریسک مبلغ روزانه (ریال)"],
   ["max_daily_count", "سقف تعداد انتقال روزانه"],
 ] as const;
 
@@ -328,7 +328,7 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
         {type === "AMOUNT_LIMIT" && (
           <fieldset disabled={busy}>
             <legend>محدودیت‌های انتقال</legend>
-            <p className="sub">مبلغ‌ها به ریال هستند. برای حذف هر سقف روزانه، فیلد آن را خالی بگذارید.</p>
+            <p className="sub">مبلغ‌ها به ریال هستند. عبور از آستانه ریسک مبلغ روزانه همیشه به بررسی دستی می‌رود؛ سقف قطعی حساب را سرویس پرداخت اعمال می‌کند.</p>
             {limits.map(([key, label]) => (
               <label key={key}>
                 {label}
@@ -337,7 +337,7 @@ export function RulesPage({ onNavigate }: RulesPageProps = {}) {
               </label>
             ))}
             <label>
-              تصمیم هنگام عبور از سقف
+              تصمیم سایر محدودیت‌ها
               <select value={String(draft?.decision ?? "")} onChange={(event) => changeParameter("decision", event.target.value)}>
                 <option value="">پیش‌فرض (رد)</option>
                 <option value="REJECT">رد</option>

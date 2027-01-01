@@ -33,9 +33,9 @@ describe("rule management", () => {
     const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
     change("توکن مدیر", "token");
     change("نام قانون", "Daily limits");
-    change("سقف مبلغ روزانه (ریال)", "500");
+    change("آستانه ریسک مبلغ روزانه (ریال)", "500");
     change("سقف تعداد انتقال روزانه", "7");
-    change("تصمیم هنگام عبور از سقف", "REVIEW");
+    change("تصمیم سایر محدودیت‌ها", "REVIEW");
     change("نوع قانون", "BLOCKLIST");
     expect(screen.getByLabelText("شباهای مسدود")).toHaveValue("");
     change("نوع قانون", "AMOUNT_LIMIT");

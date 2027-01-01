@@ -130,9 +130,7 @@ def decide_review_item(*, actor, item_id: UUID, decision: str, reason: str) -> M
             velocity_data_complete=True, velocity_debit_count=count, velocity_debit_amount=total,
         )
         result = evaluate_rules(context, rules)
-        daily_failure = next((match for match in result.reasons if match.code in (
-            "DAILY_AMOUNT_LIMIT_EXCEEDED", "DAILY_VELOCITY_LIMIT_EXCEEDED"
-        )), None)
+        daily_failure = next((match for match in result.reasons if match.code == "DAILY_VELOCITY_LIMIT_EXCEEDED"), None)
         if daily_failure:
             raise LabBankAPIException(
                 code=daily_failure.code, title="Daily quota exceeded", detail=daily_failure.message,

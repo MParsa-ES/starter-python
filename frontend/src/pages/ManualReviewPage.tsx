@@ -427,7 +427,7 @@ const pendingDecision = useRef<{ signature: string; key: string } | null>(null);
 
             {decisionChoice === "APPROVE" && (
               <p className="hint-box">
-                Daily limits are checked again on submission. If a limit is exceeded, the case stays open for your decision. Verify the daily total independently when ledger data is incomplete.
+                Daily count limits are checked again on submission. The daily amount risk threshold does not block manual approval. Verify the daily total independently when ledger data is incomplete.
               </p>
             )}
 
