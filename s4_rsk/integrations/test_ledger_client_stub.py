@@ -137,7 +137,7 @@ def test_entry_for_another_account_is_rejected():
     entry = {**OK_BODY["items"][0], "account_id": "0192f5a0-9999-7aaa-8bbb-000000000000"}
 
     def handler(request):
-        return httpx.Response(200, json={"items": [entry], "next_cursor": None})
+        return httpx.Response(200, json={**OK_BODY, "items": [entry], "next_cursor": None})
 
     assert assess_ledger_history(_client(handler), ACCOUNT_ID, SINCE).reason_code == STATUS_LEDGER_UNAVAILABLE
 
@@ -173,7 +173,7 @@ def test_unexpected_client_error_is_not_treated_as_empty_history():
 
 def test_endless_cursor_chain_is_cut_off():
     def handler(request):
-        return httpx.Response(200, json={"items": [], "next_cursor": "again"})
+        return httpx.Response(200, json={**OK_BODY, "items": [], "next_cursor": "again"})
 
     with pytest.raises(LedgerError, match="too many pages"):
         _client(handler).recent_debits(ACCOUNT_ID, SINCE)

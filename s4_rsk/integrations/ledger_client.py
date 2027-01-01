@@ -168,7 +168,7 @@ class LedgerClient:
                     if not isinstance(body, dict):
                         raise ValueError("invalid page")
                     page_account = body.get("account_id")
-                    if "account_id" in body and str(page_account) != str(account_id):
+                    if str(page_account) != str(account_id):
                         raise LedgerError("Ledger returned a page for a different account")
                     items = body["items"]
                     cursor = body.get("next_cursor")
