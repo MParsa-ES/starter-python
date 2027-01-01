@@ -190,3 +190,16 @@ def test_bearer_token_is_sent_when_configured():
     client.recent_debits(ACCOUNT_ID, SINCE)
 
     assert seen["authorization"] == "Bearer stub-token"
+
+
+@pytest.mark.parametrize("cursor", [None, "next-page"])
+def test_empty_page_without_account_is_not_proof_of_zero_debits(cursor):
+    def handler(request):
+        if cursor and "cursor" not in request.url.params:
+            return httpx.Response(200, json={**OK_BODY, "next_cursor": cursor})
+        return httpx.Response(200, json={"items": [], "next_cursor": None})
+
+    history = assess_ledger_history(_client(handler), ACCOUNT_ID, SINCE)
+    assert history.forced_decision == "REVIEW"
+    assert history.reason_code == STATUS_LEDGER_UNAVAILABLE
+    assert not history.entries
