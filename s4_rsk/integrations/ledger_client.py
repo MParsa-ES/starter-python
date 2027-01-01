@@ -168,9 +168,13 @@ class LedgerClient:
                     if not isinstance(body, dict):
                         raise ValueError("invalid page")
                     page_account = body.get("account_id")
-                    if str(page_account) != str(account_id):
+                    if "account_id" in body and str(page_account) != str(account_id):
                         raise LedgerError("Ledger returned a page for a different account")
                     items = body["items"]
+                    # Legacy pages identify the owner on each entry. An empty page
+                    # has no entries to check, so it must identify the account itself.
+                    if not items and "account_id" not in body:
+                        raise LedgerError("Ledger returned an empty page without an account")
                     cursor = body.get("next_cursor")
                     if not isinstance(items, list) or (cursor is not None and not isinstance(cursor, str)):
                         raise ValueError("invalid page")

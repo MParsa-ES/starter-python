@@ -137,7 +137,7 @@ def test_entry_for_another_account_is_rejected():
     entry = {**OK_BODY["items"][0], "account_id": "0192f5a0-9999-7aaa-8bbb-000000000000"}
 
     def handler(request):
-        return httpx.Response(200, json={**OK_BODY, "items": [entry], "next_cursor": None})
+        return httpx.Response(200, json={"items": [entry], "next_cursor": None})
 
     assert assess_ledger_history(_client(handler), ACCOUNT_ID, SINCE).reason_code == STATUS_LEDGER_UNAVAILABLE
 
@@ -202,4 +202,12 @@ def test_empty_page_without_account_is_not_proof_of_zero_debits(cursor):
     history = assess_ledger_history(_client(handler), ACCOUNT_ID, SINCE)
     assert history.forced_decision == "REVIEW"
     assert history.reason_code == STATUS_LEDGER_UNAVAILABLE
+    assert not history.entries
+
+
+def test_empty_page_with_matching_account_is_valid():
+    body = {"account_id": str(ACCOUNT_ID), "items": [], "next_cursor": None}
+    history = assess_ledger_history(_client(lambda request: httpx.Response(200, json=body)), ACCOUNT_ID, SINCE)
+    assert history.status == STATUS_OK
+    assert history.forced_decision is None
     assert not history.entries
