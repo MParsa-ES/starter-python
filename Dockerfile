@@ -12,6 +12,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+ARG ENABLE_TRACING=false
+COPY requirements-tracing.txt .
+RUN if [ "$ENABLE_TRACING" = true ]; then pip install --no-cache-dir -r requirements-tracing.txt; fi
 
 COPY . .
 RUN chmod +x /app/entrypoint.sh

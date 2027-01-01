@@ -17,7 +17,11 @@ else
 fi
 
 echo "Starting S4-RSK service on port ${PORT:-8084}..."
-exec gunicorn -c gunicorn.conf.py config.wsgi:application \
+launcher=()
+if [ "${S4_TRACING:-}" = true ]; then
+    launcher=(opentelemetry-instrument)
+fi
+exec "${launcher[@]}" gunicorn -c gunicorn.conf.py config.wsgi:application \
     --bind 0.0.0.0:${PORT:-8084} \
     --workers 3 \
     --access-logfile - \

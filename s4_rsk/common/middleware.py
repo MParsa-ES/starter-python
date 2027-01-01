@@ -1,9 +1,15 @@
 import contextvars
 import logging
+import os
 
 from django.core.exceptions import RequestDataTooBig
 from django.http import JsonResponse
 from uuid6 import uuid7
+
+if os.getenv("S4_TRACING") == "true":
+    from opentelemetry import trace
+else:
+    trace = None
 
 # Context variable to hold correlation_id across the request lifecycle
 _correlation_id_ctx: contextvars.ContextVar[str] = contextvars.ContextVar(
@@ -42,6 +48,8 @@ class CorrelationIdMiddleware:
         try:
             response = self.get_response(request)
             response[self.RESPONSE_HEADER] = correlation_id
+            if trace:
+                logging.getLogger(__name__).info("request completed status=%s", response.status_code)
             return response
         finally:
             _correlation_id_ctx.reset(token)
@@ -77,5 +85,7 @@ class CorrelationIdLogFilter(logging.Filter):
 
     def filter(self, record):
         record.correlation_id = _correlation_id_ctx.get() or None
+        context = trace.get_current_span().get_span_context() if trace else None
+        record.trace_id = f"{context.trace_id:032x}" if context and context.is_valid else None
         record.service = "s4-rsk"
         return True

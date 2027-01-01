@@ -233,7 +233,7 @@ LOGGING = {
     "formatters": {
         "json": {
             "()": "pythonjsonlogger.json.JsonFormatter",
-            "format": "%(asctime)s %(levelname)s %(service)s %(correlation_id)s %(name)s %(message)s",
+            "format": "%(asctime)s %(levelname)s %(service)s %(correlation_id)s %(trace_id)s %(name)s %(message)s",
             "rename_fields": {
                 "asctime": "timestamp",
                 "levelname": "level",

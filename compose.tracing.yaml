@@ -1,0 +1,24 @@
+services:
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    command: ["--set=receivers.otlp.protocols.http.endpoint=0.0.0.0:4318"]
+    ports: ["127.0.0.1:16686:16686"]
+  s4-rsk:
+    build:
+      context: .
+      args:
+        ENABLE_TRACING: "true"
+    depends_on:
+      jaeger:
+        condition: service_started
+    environment:
+      S4_TRACING: "true"
+      DJANGO_SETTINGS_MODULE: config.settings
+      OTEL_SERVICE_NAME: s4-rsk
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_PYTHON_DJANGO_EXCLUDED_URLS: "/health$,/ready$,/metrics$"
