@@ -130,7 +130,7 @@ def _evaluate_amount_limit(ctx: EvaluationContext, rule: RiskRule) -> list[RuleM
                             f"Cumulative daily debit {cumulative_amount} IRR exceeds daily limit "
                             f"of {max_daily_amount} IRR ({rule.name})."
                         ),
-                        decision=decision,
+                        decision=DecisionType.REVIEW,
                         rule_id=rule.id,
                         rule_revision=rule.revision,
                         rule_snapshot=snapshot,

@@ -169,7 +169,7 @@ describe("ManualReviewPage (US-04)", () => {
     const navigate = vi.fn();
     renderWithAuth(true, navigate);
     fireEvent.click(await screen.findByRole("button", { name: "Decide" }));
-    expect(screen.getByText(/Daily limits are checked again/)).toBeInTheDocument();
+    expect(screen.getByText(/Daily count limits are checked again/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Decision reason (mandatory)"), { target: { value: "Verified" } });
     fireEvent.click(screen.getByRole("button", { name: "Submit APPROVE" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Queue refresh failed");

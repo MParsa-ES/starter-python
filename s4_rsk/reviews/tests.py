@@ -136,6 +136,30 @@ def test_review_assessment_auto_enqueues_and_full_operator_lifecycle(
     assert events[1].correlation_id == "manual-review-cid-1"
 
 
+def test_manual_approval_allows_daily_amount_risk_threshold(payment_client, operator_client):
+    from unittest.mock import patch
+
+    from django.utils import timezone
+
+    from assessments.quota import reserve_quota
+
+    assessment = _create_review_assessment(payment_client)
+    RiskRule.objects.create(
+        name="Daily risk", type="AMOUNT_LIMIT", enabled=True,
+        parameters={"max_amount": 10000000, "max_daily_amount": 1, "decision": "REJECT"},
+    )
+    reserve_quota(transaction_id=uuid.uuid4(), account_id=SOURCE_ACCOUNT_ID, amount=1, now=timezone.now())
+    item = ManualReviewItem.objects.get(transaction_id=assessment["transaction_id"])
+    assert operator_client.post(f"{QUEUE_URL}/{item.pk}/claim").status_code == 200
+    with patch("assessments.ledger_events.velocity_data_is_complete", return_value=True):
+        response = operator_client.post(
+            f"{QUEUE_URL}/{item.pk}/decision", {"decision": "APPROVE", "reason": "Verified"}, format="json"
+        )
+    assert response.status_code == 200
+    item.refresh_from_db()
+    assert item.state == ReviewState.DECIDED
+
+
 def test_manual_approval_rejects_when_daily_quota_is_reserved(payment_client, operator_client):
     from unittest.mock import patch
 

@@ -699,7 +699,7 @@ paths:
         - bearerAuth: []
       summary: Final human decision on a claimed item
       description: |
-        The current owner must provide a reason. Approval exceeding a known daily limit or
+        The current owner must provide a reason. Approval exceeding a known daily count limit or
         matching an active registry entry returns 409 and keeps the item claimed.
         When velocity data is incomplete, manual approval checks known debits and reservations
         and records `MANUAL_APPROVE_INCOMPLETE_VELOCITY` in history.
@@ -1260,6 +1260,8 @@ components:
         For `AMOUNT_LIMIT`, `parameters` accepts `max_amount` (positive int64 IRR), optional
         `max_daily_amount` (positive int64 IRR), optional `max_daily_count` (positive integer),
         and optional `decision` (`REJECT` or `REVIEW`, default `REJECT`).
+        `max_daily_amount` is an independent risk threshold and always results in `REVIEW`,
+        regardless of `decision`. S3 enforces the account's daily limit provided by S1.
         Active registry entries always reject matching transfers, even without a blocklist rule.
         For `BLOCKLIST`, parameters may include arrays of `blocked_ibans`, `blocked_account_ids`
         (canonical lowercase UUIDs), or `blocked_targets` (either format), and optional `decision`.
